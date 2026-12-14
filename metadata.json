@@ -1,0 +1,6 @@
+{
+  "name": "BandoLink — Hotspot Billing & MikroTik Management",
+  "description": "Mfumo kamili wa tovuti ya kuuza na kusimamia Wi-Fi Hotspot (Captive Portal), malipo ya simu (M-Pesa, Mixx by Yas, Airtel Money, Selcom), voucher, na muunganisho wa MikroTik na Access Points.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

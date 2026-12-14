@@ -1,0 +1,393 @@
+{
+  "entities": {
+    "HotspotPlan": {
+      "title": "HotspotPlan",
+      "description": "A Wi-Fi hotspot time and bandwidth package priced in TZS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "serviceType": { "type": "string", "enum": ["Hotspot", "PPPoE", "Both"] },
+        "durationMinutes": { "type": "number" },
+        "durationLabel": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "priceTzs": { "type": "number" },
+        "speedLimit": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "burstLimit": { "type": "string", "maxLength": 32 },
+        "burstThreshold": { "type": "string", "maxLength": 32 },
+        "burstTime": { "type": "string", "maxLength": 32 },
+        "fupLimitGb": { "type": "number" },
+        "fupThrottleSpeed": { "type": "string", "maxLength": 32 },
+        "maxDevices": { "type": "number" },
+        "active": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "durationMinutes", "durationLabel", "priceTzs", "speedLimit", "maxDevices", "active", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Voucher": {
+      "title": "Voucher",
+      "description": "A redeemable hotspot voucher code issued manually or via mobile money.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9][A-Z0-9-]{2,22}[A-Z0-9]$" },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "priceTzs": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "speedLimit": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Active", "Used", "Expired", "Revoked"] },
+        "usedByPhone": { "type": "string", "maxLength": 24 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "planId", "planName", "priceTzs", "durationMinutes", "speedLimit", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "MikrotikRouter": {
+      "title": "MikrotikRouter",
+      "description": "Any MikroTik RouterOS or compatible RADIUS/Captive Portal gateway device identified by Serial Number.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "deviceType": {
+          "type": "string",
+          "enum": [
+            "MikroTik RouterOS",
+            "OpenWrt / CoovaChilli",
+            "pfSense / OPNsense",
+            "Ubiquiti Gateway",
+            "TP-Link Omada Gateway",
+            "Ruijie Gateway",
+            "Generic RADIUS NAS"
+          ]
+        },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "apiPort": { "type": "number" },
+        "useTls": { "type": "boolean" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "routerOsVersion": { "type": "string", "enum": ["v7", "v6"] },
+        "hotspotInterface": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hotspotSubnet": { "type": "string", "minLength": 7, "maxLength": 32 },
+        "captiveLoginUrl": { "type": "string", "minLength": 7, "maxLength": 200 },
+        "radiusSecretHint": { "type": "string", "maxLength": 48 },
+        "certFingerprint": { "type": "string", "maxLength": 128 },
+        "serialNumber": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[A-Z0-9][A-Z0-9\\-]{2,62}[A-Z0-9]$" },
+        "wireguardEnabled": { "type": "boolean" },
+        "wireguardIp": { "type": "string", "maxLength": 45 },
+        "status": { "type": "string", "enum": ["Online", "Configured", "Offline"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "location", "address", "apiPort", "useTls", "username", "routerOsVersion", "hotspotInterface", "hotspotSubnet", "captiveLoginUrl", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "AccessPoint": {
+      "title": "AccessPoint",
+      "description": "Any Wi-Fi Access Point operating behind a gateway or in Standalone Captive Portal mode, identified by Serial Number.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "vendor": {
+          "type": "string",
+          "enum": [
+            "Ubiquiti UniFi",
+            "TP-Link Omada",
+            "MikroTik cAP/wAP",
+            "Ruijie Reyee",
+            "Cambium",
+            "Grandstream GWN",
+            "Aruba / Cisco Meraki",
+            "OpenWrt AP",
+            "Tenda",
+            "Other"
+          ]
+        },
+        "model": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "serialNumber": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[A-Z0-9][A-Z0-9\\-]{2,62}[A-Z0-9]$" },
+        "portalMode": { "type": "string", "enum": ["Bridge Behind Gateway", "Standalone Captive Portal"] },
+        "routerId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "routerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "macAddress": { "type": "string", "minLength": 11, "maxLength": 24 },
+        "ipAddress": { "type": "string", "minLength": 7, "maxLength": 45 },
+        "ssid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "band": { "type": "string", "enum": ["2.4GHz", "5GHz", "Dual-Band", "Wi-Fi 6"] },
+        "channel": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "vlanId": { "type": "number" },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "connectedClients": { "type": "number" },
+        "status": { "type": "string", "enum": ["Online", "Offline", "Maintenance"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "vendor", "model", "routerId", "routerName", "macAddress", "ipAddress", "ssid", "band", "channel", "vlanId", "location", "connectedClients", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "PppoeSubscriber": {
+      "title": "PppoeSubscriber",
+      "description": "A broadband PPPoE subscriber account linked to a router with FUP and burst queue limits.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 9, "maxLength": 20 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "passwordHint": { "type": "string", "maxLength": 48 },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "planName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "speedLimit": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "burstLimit": { "type": "string", "maxLength": 32 },
+        "fupLimitGb": { "type": "number" },
+        "dataUsedGb": { "type": "number" },
+        "monthlyPriceTzs": { "type": "number" },
+        "routerId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "routerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "staticIp": { "type": "string", "maxLength": 45 },
+        "status": { "type": "string", "enum": ["Active", "Suspended", "Expired"] },
+        "expiresAt": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "phone", "username", "passwordHint", "planId", "planName", "speedLimit", "fupLimitGb", "dataUsedGb", "monthlyPriceTzs", "routerId", "routerName", "status", "expiresAt", "ownerId", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Operator staff member or voucher POS reseller with role-based permissions and commission tracking.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 9, "maxLength": 20 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Admin", "Technician", "Reseller", "Cashier"] },
+        "assignedSite": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "commissionRate": { "type": "number" },
+        "posBalanceTzs": { "type": "number" },
+        "vouchersSold": { "type": "number" },
+        "status": { "type": "string", "enum": ["Active", "Suspended"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "phone", "email", "role", "assignedSite", "commissionRate", "posBalanceTzs", "vouchersSold", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer or router support ticket tracked by operator staff.",
+      "type": "object",
+      "properties": {
+        "ticketCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "customerPhone": { "type": "string", "minLength": 9, "maxLength": 20 },
+        "deviceSerial": { "type": "string", "maxLength": 64 },
+        "assignedTo": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Resolved"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketCode", "subject", "customerName", "customerPhone", "assignedTo", "priority", "status", "notes", "ownerId", "createdAt", "updatedAt"]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "A mobile money or cash hotspot billing transaction.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^BL[A-Z0-9]{4,30}$" },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "planName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "amountTzs": { "type": "number" },
+        "phone": { "type": "string", "minLength": 9, "maxLength": 20 },
+        "provider": { "type": "string", "enum": ["M-Pesa", "Mixx by Yas", "Airtel Money", "Halopesa", "Cash"] },
+        "status": { "type": "string", "enum": ["Pending", "Paid", "Failed"] },
+        "voucherCode": { "type": "string", "maxLength": 24 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "planId", "planName", "amountTzs", "phone", "provider", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "HotspotSession": {
+      "title": "HotspotSession",
+      "description": "An active or completed customer Wi-Fi hotspot session linked to a gateway or AP serial number.",
+      "type": "object",
+      "properties": {
+        "voucherCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "planName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "clientMac": { "type": "string", "minLength": 11, "maxLength": 24 },
+        "clientIp": { "type": "string", "minLength": 7, "maxLength": 45 },
+        "routerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "apName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "deviceSerial": { "type": "string", "maxLength": 64 },
+        "speedLimit": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Connected", "Disconnected", "Expired"] },
+        "expiresAt": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["voucherCode", "planName", "clientMac", "clientIp", "routerName", "apName", "speedLimit", "status", "expiresAt", "ownerId", "createdAt", "updatedAt"]
+    },
+    "PortalSettings": {
+      "title": "PortalSettings",
+      "description": "Hotspot operator branding, captive portal, RADIUS, and SMS alert configuration.",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "wifiSsid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "supportPhone": { "type": "string", "minLength": 9, "maxLength": 24 },
+        "captiveLoginUrl": { "type": "string", "minLength": 7, "maxLength": 200 },
+        "radiusHost": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "radiusAuthPort": { "type": "number" },
+        "radiusAcctPort": { "type": "number" },
+        "welcomeMessage": { "type": "string", "minLength": 4, "maxLength": 240 },
+        "smsAlertsEnabled": { "type": "boolean" },
+        "smsAlertPhone": { "type": "string", "maxLength": 24 },
+        "offlineThresholdMinutes": { "type": "number" },
+        "smsSenderId": { "type": "string", "maxLength": 16 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessName", "wifiSsid", "supportPhone", "captiveLoginUrl", "radiusHost", "radiusAuthPort", "radiusAcctPort", "welcomeMessage", "ownerId", "updatedAt"]
+    },
+    "LeadRequest": {
+      "title": "LeadRequest",
+      "description": "Public website setup inquiry submitted by a prospective hotspot operator.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "business": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "contact": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "apCount": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "business", "contact", "apCount", "status", "createdAt"]
+    },
+    "OperatorProfile": {
+      "title": "OperatorProfile",
+      "description": "Persisted operator registration and login/logout audit profile scoped to a workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "selectedTier": { "type": "string", "enum": ["Standard", "Pro"] },
+        "authMethod": { "type": "string", "enum": ["google", "account", "device-link"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "lastLogoutAt": { "type": "string", "format": "date-time" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "businessName", "phone", "email", "selectedTier", "authMethod", "joinedAt", "lastLoginAt", "ownerId", "createdAt", "updatedAt"]
+    },
+    "OperatorSubscription": {
+      "title": "OperatorSubscription",
+      "description": "Monthly platform subscription fee state (Standard TZS 15,000/mo or Pro TZS 30,000/mo) for an operator workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "tier": { "type": "string", "enum": ["Standard", "Pro"] },
+        "planName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "monthlyFeeTzs": { "type": "number" },
+        "setupFeeTzs": { "type": "number" },
+        "status": { "type": "string", "enum": ["Active", "Grace", "Expired"] },
+        "currentPeriodStart": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "currentPeriodEnd": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "autoRenewReminder": { "type": "boolean" },
+        "lastPaymentPhone": { "type": "string", "maxLength": 24 },
+        "lastPaymentProvider": { "type": "string", "enum": ["M-Pesa", "Mixx by Yas", "Airtel Money", "Halopesa", "Cash"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tier", "planName", "monthlyFeeTzs", "setupFeeTzs", "status", "currentPeriodStart", "currentPeriodEnd", "autoRenewReminder", "ownerId", "createdAt", "updatedAt"]
+    },
+    "SubscriptionInvoice": {
+      "title": "SubscriptionInvoice",
+      "description": "Monthly platform subscription fee payment invoice and receipt.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "minLength": 8, "maxLength": 32, "pattern": "^BLSUB[A-Z0-9]{4,24}$" },
+        "tier": { "type": "string", "enum": ["Standard", "Pro"] },
+        "planName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "amountTzs": { "type": "number" },
+        "phone": { "type": "string", "minLength": 9, "maxLength": 24 },
+        "provider": { "type": "string", "enum": ["M-Pesa", "Mixx by Yas", "Airtel Money", "Halopesa", "Cash"] },
+        "status": { "type": "string", "enum": ["Pending", "Paid", "Failed"] },
+        "periodStart": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "periodEnd": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceNumber", "tier", "planName", "amountTzs", "phone", "provider", "status", "periodStart", "periodEnd", "ownerId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/publicPlans/{planId}": {
+      "schema": { "$ref": "#/entities/HotspotPlan" },
+      "description": "Publicly readable catalog of hotspot and PPPoE Wi-Fi plans displayed on the website and captive portal."
+    },
+    "/workspaces/{ownerId}/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/Voucher" },
+      "description": "Operator-scoped voucher inventory."
+    },
+    "/workspaces/{ownerId}/routers/{routerId}": {
+      "schema": { "$ref": "#/entities/MikrotikRouter" },
+      "description": "Operator-scoped MikroTik and compatible gateway/NAS devices identified by Serial Number with WireGuard support."
+    },
+    "/workspaces/{ownerId}/accessPoints/{apId}": {
+      "schema": { "$ref": "#/entities/AccessPoint" },
+      "description": "Operator-scoped Wi-Fi Access Points (Bridge Mode or Standalone Captive Portal) identified by Serial Number."
+    },
+    "/workspaces/{ownerId}/pppoeSubscribers/{subId}": {
+      "schema": { "$ref": "#/entities/PppoeSubscriber" },
+      "description": "Operator-scoped PPPoE broadband subscribers with FUP and burst queue limits."
+    },
+    "/workspaces/{ownerId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Operator-scoped staff roles and voucher POS resellers."
+    },
+    "/workspaces/{ownerId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Operator-scoped support tickets linked to customers and device serial numbers."
+    },
+    "/workspaces/{ownerId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Operator-scoped mobile money and cash payment ledger."
+    },
+    "/workspaces/{ownerId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/HotspotSession" },
+      "description": "Operator-scoped active and historical hotspot sessions."
+    },
+    "/workspaces/{ownerId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortalSettings" },
+      "description": "Operator-scoped hotspot portal, RADIUS, and SMS alert configuration."
+    },
+    "/workspaces/{ownerId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/OperatorProfile" },
+      "description": "Operator-scoped account identity and login/logout timestamps."
+    },
+    "/workspaces/{ownerId}/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/OperatorSubscription" },
+      "description": "Operator-scoped monthly system subscription tier, status, and billing period."
+    },
+    "/workspaces/{ownerId}/subscriptionInvoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/SubscriptionInvoice" },
+      "description": "Operator-scoped monthly subscription payment invoices."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/LeadRequest" },
+      "description": "Public website setup requests readable only by administrators."
+    }
+  }
+}

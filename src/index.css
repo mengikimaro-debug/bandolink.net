@@ -1,0 +1,228 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Brand Palette: Ace Smoke (40% — #708494 / #90ACBE / #D5E0E5) & Smoke Grey (20% — #73787C) */
+  --color-ace-50: #F2F6F8;
+  --color-ace-100: #E4ECF1;
+  --color-ace-200: #D5E0E5;
+  --color-ace-300: #B6CAD6;
+  --color-ace-400: #90ACBE;
+  --color-ace-500: #708494;
+  --color-ace-600: #5B6E7D;
+  --color-ace-700: #465663;
+  --color-ace-800: #313D47;
+  --color-ace-900: #212A32;
+  --color-ace-950: #151B20;
+
+  --color-smoke-50: #F2F3F4;
+  --color-smoke-100: #E5E7E9;
+  --color-smoke-200: #D1D4D7;
+  --color-smoke-300: #B0B5B9;
+  --color-smoke-400: #8E9397;
+  --color-smoke-500: #73787C;
+  --color-smoke-600: #5A5F63;
+  --color-smoke-700: #42464A;
+  --color-smoke-800: #2C3034;
+  --color-smoke-900: #212428;
+  --color-smoke-950: #15171A;
+
+  /* Unify all primary accent tokens across public site, portal & admin tabs onto Ace Smoke */
+  --color-emerald-50: #F2F6F8;
+  --color-emerald-100: #E4ECF1;
+  --color-emerald-200: #D5E0E5;
+  --color-emerald-300: #B6CAD6;
+  --color-emerald-400: #90ACBE;
+  --color-emerald-500: #708494;
+  --color-emerald-600: #5B6E7D;
+  --color-emerald-700: #465663;
+  --color-emerald-800: #313D47;
+  --color-emerald-900: #212A32;
+  --color-emerald-950: #151B20;
+
+  /* ReUI Semantic Design Tokens (Ace Smoke Dark Foundation) */
+  --color-background: var(--reui-background);
+  --color-foreground: var(--reui-foreground);
+  --color-card: var(--reui-card);
+  --color-card-foreground: var(--reui-card-foreground);
+  --color-muted: var(--reui-muted);
+  --color-muted-foreground: var(--reui-muted-foreground);
+  --color-primary: var(--reui-primary);
+  --color-primary-foreground: var(--reui-primary-foreground);
+  --color-secondary: var(--reui-secondary);
+  --color-secondary-foreground: var(--reui-secondary-foreground);
+  --color-border: var(--reui-border);
+  --color-input: var(--reui-input);
+  --color-ring: var(--reui-ring);
+  --color-destructive: var(--reui-destructive);
+  --color-destructive-foreground: var(--reui-destructive-foreground);
+  --color-success: var(--reui-success);
+  --color-warning: var(--reui-warning);
+  --radius-reui-sm: 0.375rem;
+  --radius-reui-md: 0.5rem;
+  --radius-reui-lg: 0.75rem;
+}
+
+:root {
+  --reui-background: #14191E;
+  --reui-foreground: #F0F4F6;
+  --reui-card: #1B2229;
+  --reui-card-foreground: #F0F4F6;
+  --reui-muted: #222B33;
+  --reui-muted-foreground: #A6B2BA;
+  --reui-primary: #B6CAD6;
+  --reui-primary-foreground: #12181D;
+  --reui-secondary: #222A32;
+  --reui-secondary-foreground: #E4ECF1;
+  --reui-border: rgba(115, 120, 124, 0.28);
+  --reui-input: rgba(115, 120, 124, 0.38);
+  --reui-ring: #90ACBE;
+  --reui-destructive: #E11D48;
+  --reui-destructive-foreground: #FFF1F2;
+  --reui-success: #34D399;
+  --reui-warning: #F59E0B;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  body {
+    font-family: var(--font-sans);
+    line-height: 1.6;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  button, input, select, textarea {
+    font-family: inherit;
+  }
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Architectural grid & compositor-only motion utilities tinted in Ace Smoke & Smoke Grey */
+.xenfi-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(144, 172, 190, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(115, 120, 124, 0.08) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+@keyframes xenfi-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes xenfi-tile-shimmer {
+  0%, 100% {
+    opacity: 0.04;
+  }
+  50% {
+    opacity: 0.16;
+  }
+}
+
+@keyframes xenfi-bg-drift {
+  0%, 100% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1%, -0.8%, 0);
+  }
+}
+
+.animate-xenfi-marquee {
+  animation: xenfi-marquee 30s linear infinite;
+  will-change: transform;
+}
+
+.animate-xenfi-marquee:hover {
+  animation-play-state: paused;
+}
+
+.animate-xenfi-tile {
+  animation: xenfi-tile-shimmer 5.5s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.animate-xenfi-drift {
+  animation: xenfi-bg-drift 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes xenfi-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-xenfi-fade-up {
+  animation: xenfi-fade-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes reui-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.reui-pop-in {
+  animation: reui-pop-in 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-xenfi-marquee,
+  .animate-xenfi-tile,
+  .animate-xenfi-drift,
+  .animate-xenfi-fade-up,
+  .reui-pop-in {
+    animation: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
