@@ -234,6 +234,8 @@ export interface LeadRequest {
 export interface GatewayHealth {
   selcomConfigured: boolean;
   callbackConfigured: boolean;
+  smsGatewayEnabled?: boolean;
+  smsGatewaySecretConfigured?: boolean;
   radiusConfigured: boolean;
   routerLoginUrl: string;
   radiusHost: string;

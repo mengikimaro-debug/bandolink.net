@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -26,6 +27,17 @@ import {
   validateCustomerPin,
   verifyCustomerPin,
 } from './src/lib/customerAppEngine';
+import {
+  buildSmsPaymentInstructions,
+  DEFAULT_SMS_GATEWAY_CONFIG,
+  hasAnyReceivingNumber,
+  maskPhoneNumber,
+  matchSmsToPendingOrder,
+  parseTanzanianMobileMoneySms,
+  sanitizeSmsGatewayConfig,
+  type SmsGatewayConfig,
+  type SmsReceiptRecord,
+} from './src/lib/smsGatewayEngine';
 import type {
   AccessPoint,
   CustomerAccount,
@@ -115,6 +127,212 @@ function saveOperatorDatabase() {
 }
 
 loadOperatorDatabase();
+
+interface PersistedSmsGatewayDb {
+  config: SmsGatewayConfig;
+  secretHash?: string;
+  seenTxRefs: string[];
+  logs: SmsReceiptRecord[];
+}
+
+const SMS_GATEWAY_DB_PATH = path.join(DATA_DIR, 'sms-gateway-db.json');
+let smsGatewayDb: PersistedSmsGatewayDb = {
+  config: { ...DEFAULT_SMS_GATEWAY_CONFIG },
+  seenTxRefs: [],
+  logs: [],
+};
+
+function loadSmsGatewayDatabase() {
+  try {
+    if (!fs.existsSync(SMS_GATEWAY_DB_PATH)) return;
+    const raw = fs.readFileSync(SMS_GATEWAY_DB_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<PersistedSmsGatewayDb>;
+    if (parsed && typeof parsed === 'object') {
+      smsGatewayDb = {
+        config: sanitizeSmsGatewayConfig(parsed.config, DEFAULT_SMS_GATEWAY_CONFIG),
+        secretHash: typeof parsed.secretHash === 'string' && parsed.secretHash.includes(':') ? parsed.secretHash : undefined,
+        seenTxRefs: Array.isArray(parsed.seenTxRefs)
+          ? parsed.seenTxRefs.map((x) => String(x).toUpperCase()).slice(-500)
+          : [],
+        logs: Array.isArray(parsed.logs) ? parsed.logs.slice(0, 80) : [],
+      };
+    }
+  } catch {
+    // Ignore cold-boot read errors
+  }
+}
+
+function saveSmsGatewayDatabase() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const payload: PersistedSmsGatewayDb = {
+      config: smsGatewayDb.config,
+      secretHash: smsGatewayDb.secretHash,
+      seenTxRefs: smsGatewayDb.seenTxRefs.slice(-500),
+      logs: smsGatewayDb.logs.slice(0, 80),
+    };
+    fs.writeFileSync(SMS_GATEWAY_DB_PATH, JSON.stringify(payload, null, 2), 'utf8');
+  } catch {
+    // Non-fatal if filesystem is read-only
+  }
+}
+
+function hashWebhookSecret(secret: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(secret, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyHashedSecret(secret: string, storedHash: string): boolean {
+  const [salt, expectedHex] = storedHash.split(':');
+  if (!salt || !expectedHex) return false;
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  const actualBuf = crypto.scryptSync(secret, salt, expectedBuf.length);
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+function constantTimeCompareStrings(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function getEnvSmsWebhookSecret(): string {
+  const raw = String(process.env.SMS_WEBHOOK_SECRET || '').trim();
+  return raw.length >= 8 ? raw : '';
+}
+
+function verifyIncomingWebhookSecret(providedSecret: string): { ok: boolean; configured: boolean } {
+  const envSecret = getEnvSmsWebhookSecret();
+  if (envSecret) {
+    if (!providedSecret) return { ok: false, configured: true };
+    return { ok: constantTimeCompareStrings(providedSecret, envSecret), configured: true };
+  }
+  if (smsGatewayDb.secretHash) {
+    if (!providedSecret) return { ok: false, configured: true };
+    return { ok: verifyHashedSecret(providedSecret, smsGatewayDb.secretHash), configured: true };
+  }
+  return { ok: false, configured: false };
+}
+
+function extractWebhookSecretFromRequest(req: express.Request): string {
+  const headerSecret = String(req.header('x-webhook-secret') || req.header('x-api-key') || '').trim();
+  if (headerSecret) return headerSecret;
+  const authHeader = String(req.header('authorization') || '').trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    return authHeader.replace(/^Bearer\s+/i, '').trim();
+  }
+  return '';
+}
+
+function processIncomingPaymentSms(rawMessage: string, senderHeader: string, isTest = false) {
+  const parsed = parseTanzanianMobileMoneySms(rawMessage, senderHeader);
+  const seenSet = new Set(smsGatewayDb.seenTxRefs);
+  const nowIso = new Date().toISOString();
+  const recordId = `sms_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+
+  if (!parsed.valid || !parsed.isIncoming) {
+    const rec: SmsReceiptRecord = {
+      id: recordId,
+      receivedAt: nowIso,
+      senderHeader: senderHeader.slice(0, 40) || 'SMS',
+      provider: parsed.provider,
+      amountTzs: parsed.amountTzs,
+      senderPhoneMasked: maskPhoneNumber(parsed.senderPhone),
+      txRef: parsed.txRef,
+      status: 'Ignored',
+      reason: parsed.reason || 'SMS haikuhusiana na malipo yaliyopokelewa.',
+      isTest,
+    };
+    smsGatewayDb.logs.unshift(rec);
+    smsGatewayDb.logs = smsGatewayDb.logs.slice(0, 80);
+    saveSmsGatewayDatabase();
+    return { parsed, record: rec };
+  }
+
+  if (parsed.txRef && seenSet.has(parsed.txRef.toUpperCase())) {
+    const rec: SmsReceiptRecord = {
+      id: recordId,
+      receivedAt: nowIso,
+      senderHeader: senderHeader.slice(0, 40) || parsed.provider,
+      provider: parsed.provider,
+      amountTzs: parsed.amountTzs,
+      senderPhoneMasked: maskPhoneNumber(parsed.senderPhone),
+      txRef: parsed.txRef,
+      status: 'Duplicate',
+      reason: `Muamala ${parsed.txRef} tayari ulishathibitishwa awali (replay imezuiwa).`,
+      isTest,
+    };
+    smsGatewayDb.logs.unshift(rec);
+    smsGatewayDb.logs = smsGatewayDb.logs.slice(0, 80);
+    saveSmsGatewayDatabase();
+    return { parsed, record: rec };
+  }
+
+  const candidates = Array.from(sandboxOrders.values());
+  const match = matchSmsToPendingOrder(
+    parsed,
+    candidates,
+    seenSet,
+    Date.now(),
+    smsGatewayDb.config.matchWindowMinutes
+  );
+
+  if (match.matched && match.orderId) {
+    const targetOrder = sandboxOrders.get(match.orderId);
+    if (targetOrder && targetOrder.status === 'Pending') {
+      targetOrder.status = 'Paid';
+      targetOrder.voucherCode = targetOrder.voucherCode || generateVoucherCode('BL');
+      sandboxOrders.set(targetOrder.orderId, targetOrder);
+
+      if (parsed.txRef) {
+        smsGatewayDb.seenTxRefs.push(parsed.txRef.toUpperCase());
+        smsGatewayDb.seenTxRefs = smsGatewayDb.seenTxRefs.slice(-500);
+      }
+
+      const rec: SmsReceiptRecord = {
+        id: recordId,
+        receivedAt: nowIso,
+        senderHeader: senderHeader.slice(0, 40) || parsed.provider,
+        provider: parsed.provider,
+        amountTzs: parsed.amountTzs,
+        senderPhoneMasked: maskPhoneNumber(parsed.senderPhone),
+        txRef: parsed.txRef,
+        status: 'Matched',
+        matchedOrderId: targetOrder.orderId,
+        voucherCode: targetOrder.voucherCode,
+        reason: match.reason,
+        isTest,
+      };
+      smsGatewayDb.logs.unshift(rec);
+      smsGatewayDb.logs = smsGatewayDb.logs.slice(0, 80);
+      saveSmsGatewayDatabase();
+      return { parsed, record: rec, order: targetOrder };
+    }
+  }
+
+  const rec: SmsReceiptRecord = {
+    id: recordId,
+    receivedAt: nowIso,
+    senderHeader: senderHeader.slice(0, 40) || parsed.provider,
+    provider: parsed.provider,
+    amountTzs: parsed.amountTzs,
+    senderPhoneMasked: maskPhoneNumber(parsed.senderPhone),
+    txRef: parsed.txRef,
+    status: 'Unmatched',
+    reason: match.reason,
+    isTest,
+  };
+  smsGatewayDb.logs.unshift(rec);
+  smsGatewayDb.logs = smsGatewayDb.logs.slice(0, 80);
+  saveSmsGatewayDatabase();
+  return { parsed, record: rec };
+}
+
+loadSmsGatewayDatabase();
 
 const CUSTOMERS_DB_PATH = path.join(DATA_DIR, 'customers-db.json');
 const customerAccounts = new Map<string, CustomerAccount>();
@@ -219,13 +437,17 @@ const DEFAULT_RADIUS_AUTH_PORT = 1812;
 const DEFAULT_RADIUS_ACCT_PORT = 1813;
 
 app.get('/api/health', (_req, res) => {
+  const smsGatewayReady = Boolean(smsGatewayDb.config.enabled && hasAnyReceivingNumber(smsGatewayDb.config));
+  const smsSecretReady = Boolean(getEnvSmsWebhookSecret() || smsGatewayDb.secretHash);
   res.json({
     ok: true,
     publicDomain: PUBLIC_DOMAIN,
     publicBaseUrl: PUBLIC_BASE_URL,
     persistentVolume: Boolean(process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH),
     selcomConfigured: false,
-    callbackConfigured: false,
+    callbackConfigured: smsGatewayReady && smsSecretReady,
+    smsGatewayEnabled: smsGatewayReady,
+    smsGatewaySecretConfigured: smsSecretReady,
     radiusConfigured: false,
     routerLoginUrl: DEFAULT_ROUTER_LOGIN_URL,
     radiusHost: DEFAULT_RADIUS_HOST,
@@ -718,6 +940,23 @@ app.post('/api/payment/orders', (req, res) => {
   };
 
   sandboxOrders.set(orderId, order);
+
+  if (smsGatewayDb.config.enabled && hasAnyReceivingNumber(smsGatewayDb.config)) {
+    const instructions = buildSmsPaymentInstructions(
+      smsGatewayDb.config,
+      provider,
+      order.amountTzs,
+      orderId
+    );
+    return res.status(202).json({
+      success: true,
+      mode: 'sms-gateway',
+      order,
+      paymentInstructions: instructions,
+      message: `Tuma TZS ${order.amountTzs.toLocaleString('en-US')} kwenda ${instructions.recommendedLabel} ${instructions.recommendedNumber} (${instructions.receiverName}). Ukishatuma, Wi-Fi itawaka moja kwa moja ndani ya sekunde chache.`,
+    });
+  }
+
   return res.status(202).json({
     success: true,
     mode: 'sandbox',
@@ -752,6 +991,129 @@ app.post('/api/payment/orders/:orderId/simulate-callback', (req, res) => {
   return res.json({ success: true, order });
 });
 
+app.get('/api/payments/sms-gateway/config', (_req, res) => {
+  const envSecret = getEnvSmsWebhookSecret();
+  return res.json({
+    success: true,
+    config: smsGatewayDb.config,
+    webhookUrl: `${PUBLIC_BASE_URL}/api/payments/sms-webhook`,
+    secretConfigured: Boolean(envSecret || smsGatewayDb.secretHash),
+    secretSource: envSecret ? 'env' : smsGatewayDb.secretHash ? 'saved' : 'none',
+    activeReady: Boolean(smsGatewayDb.config.enabled && hasAnyReceivingNumber(smsGatewayDb.config)),
+  });
+});
+
+app.post('/api/payments/sms-gateway/config', (req, res) => {
+  const body = req.body ?? {};
+  const nextConfig = sanitizeSmsGatewayConfig(body, smsGatewayDb.config);
+  const envSecret = getEnvSmsWebhookSecret();
+
+  if (typeof body.newWebhookSecret === 'string' && body.newWebhookSecret.trim().length > 0) {
+    const candidate = body.newWebhookSecret.trim();
+    if (candidate.length < 8 || candidate.length > 128) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nenosiri la Webhook lazima liwe na herufi/namba kati ya 8 na 128.',
+      });
+    }
+    if (!envSecret && smsGatewayDb.secretHash) {
+      const currentAttempt = String(body.currentWebhookSecret || '').trim();
+      if (!currentAttempt || !verifyHashedSecret(currentAttempt, smsGatewayDb.secretHash)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Weka nenosiri la zamani la Webhook ili kuweza kulibadilisha.',
+        });
+      }
+    }
+    smsGatewayDb.secretHash = hashWebhookSecret(candidate);
+  }
+
+  smsGatewayDb.config = nextConfig;
+  saveSmsGatewayDatabase();
+
+  return res.json({
+    success: true,
+    config: smsGatewayDb.config,
+    webhookUrl: `${PUBLIC_BASE_URL}/api/payments/sms-webhook`,
+    secretConfigured: Boolean(envSecret || smsGatewayDb.secretHash),
+    secretSource: envSecret ? 'env' : smsGatewayDb.secretHash ? 'saved' : 'none',
+    activeReady: Boolean(smsGatewayDb.config.enabled && hasAnyReceivingNumber(smsGatewayDb.config)),
+    message: 'Mipangilio ya Personal SMS Auto-Gateway imehifadhiwa kikamilifu.',
+  });
+});
+
+app.get('/api/payments/sms-gateway/logs', (_req, res) => {
+  return res.json({
+    success: true,
+    logs: smsGatewayDb.logs.slice(0, 40),
+  });
+});
+
+app.post('/api/payments/sms-gateway/test-sms', (req, res) => {
+  const rawMessage = String(req.body?.message || '').trim().slice(0, 1200);
+  const senderHeader = String(req.body?.sender || 'M-PESA').trim().slice(0, 64);
+  if (!rawMessage) {
+    return res.status(400).json({
+      success: false,
+      message: 'Weka ujumbe wa SMS wa majaribio kwanza.',
+    });
+  }
+  const result = processIncomingPaymentSms(rawMessage, senderHeader, true);
+  return res.json({
+    success: true,
+    parsed: result.parsed,
+    record: result.record,
+    matchedOrder: result.order || null,
+  });
+});
+
+app.post('/api/payments/sms-webhook', (req, res) => {
+  const providedSecret = extractWebhookSecretFromRequest(req);
+  const auth = verifyIncomingWebhookSecret(providedSecret);
+  if (!auth.configured) {
+    return res.status(503).json({
+      success: false,
+      message: 'SMS Webhook haijawashwa: weka SMS_WEBHOOK_SECRET kwenye Railway au Admin > Malipo kwanza.',
+    });
+  }
+  if (!auth.ok) {
+    return res.status(401).json({
+      success: false,
+      message: 'Ufunguo wa usalama (X-Webhook-Secret) si sahihi.',
+    });
+  }
+
+  const body = req.body ?? {};
+  const rawMessage = String(
+    body.message ?? body.text ?? body.body ?? body.msg ?? body.content ?? ''
+  )
+    .trim()
+    .slice(0, 1200);
+  const senderHeader = String(
+    body.sender ?? body.from ?? body.address ?? body.phone ?? 'SMS'
+  )
+    .trim()
+    .slice(0, 64);
+
+  if (!rawMessage) {
+    return res.status(400).json({
+      success: false,
+      message: 'Payload ya SMS haina ujumbe (tumia field: message au text).',
+    });
+  }
+
+  const result = processIncomingPaymentSms(rawMessage, senderHeader, false);
+  return res.status(200).json({
+    success: true,
+    status: result.record.status,
+    orderId: result.record.matchedOrderId || null,
+    voucherCode: result.record.voucherCode || null,
+    provider: result.record.provider,
+    amountTzs: result.record.amountTzs,
+    reason: result.record.reason,
+  });
+});
+
 app.post('/api/payments/selcom/:action', (req, res) => {
   const action = req.params.action;
   if (!['lookup', 'validation', 'notification'].includes(action)) {
@@ -760,7 +1122,7 @@ app.post('/api/payments/selcom/:action', (req, res) => {
   return res.status(503).json({
     resultcode: '503',
     result: 'FAILED',
-    message: 'Malipo yanafanya kazi moja kwa moja kupitia Captive Portal bila kuhitaji environment variables.',
+    message: 'Tumia Personal SMS Auto-Gateway kupitia /api/payments/sms-webhook kwa malipo ya moja kwa moja bila ada ya gateway.',
   });
 });
 

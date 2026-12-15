@@ -46,6 +46,7 @@ import {
   validateCustomerRegistration,
   verifyCustomerPin,
 } from '../lib/customerAppEngine';
+import type { SmsPaymentInstructions } from '../lib/smsGatewayEngine';
 import type {
   CustomerAccount,
   CustomerOrderRecord,
@@ -195,9 +196,12 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
     plan: HotspotPlan;
     phone: string;
     provider: PaymentProvider;
+    mode: string;
     message: string;
+    paymentInstructions?: SmsPaymentInstructions;
   } | null>(null);
   const [confirmingOrder, setConfirmingOrder] = useState(false);
+  const [copiedSmsPayNum, setCopiedSmsPayNum] = useState(false);
   const finalizingRef = useRef<string | null>(null);
 
   // Vouchers tab state
@@ -569,14 +573,51 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
     }
   }, [confirmingOrder, finalizeCustomerOrder, isSw, pendingOrder]);
 
-  // Auto-complete sandbox USSD Push after a short natural delay
+  // Poll live order status (for SMS Auto-Gateway) and auto-complete only in Sandbox mode
   useEffect(() => {
     if (!pendingOrder) return;
-    const timer = window.setTimeout(() => {
-      void handleConfirmPendingOrder();
-    }, 1500);
-    return () => window.clearTimeout(timer);
-  }, [pendingOrder, handleConfirmPendingOrder]);
+    let cancelled = false;
+
+    const pollStatus = async () => {
+      try {
+        const res = await fetch(`/api/payment/orders/${encodeURIComponent(pendingOrder.orderId)}`);
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled && data.success && data.order?.status === 'Paid' && data.order?.voucherCode) {
+          await finalizeCustomerOrder(
+            pendingOrder.orderId,
+            String(data.order.voucherCode),
+            pendingOrder.plan,
+            pendingOrder.phone,
+            pendingOrder.provider
+          );
+        }
+      } catch {
+        // Keep polling while waiting for SMS payment confirmation
+      }
+    };
+
+    const pollInterval = window.setInterval(() => {
+      void pollStatus();
+    }, 2000);
+
+    let sandboxTimer: number | undefined;
+    if (pendingOrder.mode === 'sandbox') {
+      sandboxTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          void handleConfirmPendingOrder();
+        }
+      }, 1500);
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollInterval);
+      if (sandboxTimer !== undefined) {
+        window.clearTimeout(sandboxTimer);
+      }
+    };
+  }, [finalizeCustomerOrder, pendingOrder, handleConfirmPendingOrder]);
 
   async function handleStartBundlePurchase(e: React.FormEvent) {
     e.preventDefault();
@@ -635,7 +676,9 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
         plan,
         phone: normalizedPhone,
         provider: detectedProv,
+        mode: data.mode || 'sandbox',
         message: data.message,
+        paymentInstructions: data.paymentInstructions,
       });
     } catch {
       setPayError(isSw ? 'Imeshindwa kuwasiliana na seva ya malipo.' : 'Could not contact payment server.');
@@ -1608,11 +1651,74 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                         Order {pendingOrder.orderId} · {pendingOrder.provider}
                       </p>
                       <h2 className="text-lg font-bold text-[#F0F4F6]">
-                        {isSw ? 'USSD Push Imetumwa Kwenye Simu Yako' : 'USSD Push Sent to Your Phone'}
+                        {pendingOrder.mode === 'sms-gateway'
+                          ? isSw
+                            ? 'Tuma Pesa Kwenye Namba Hii Kuwasha Wi-Fi'
+                            : 'Send Payment to Activate Your Wi-Fi'
+                          : isSw
+                            ? 'USSD Push Imetumwa Kwenye Simu Yako'
+                            : 'USSD Push Sent to Your Phone'}
                       </h2>
                       <p className="mt-1 text-sm text-smoke-200">{pendingOrder.message}</p>
                     </div>
                   </div>
+
+                  {pendingOrder.mode === 'sms-gateway' && pendingOrder.paymentInstructions ? (
+                    <div className="p-4 rounded-lg bg-[#12181E] border border-emerald-400/35 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
+                            {pendingOrder.paymentInstructions.recommendedLabel}
+                          </p>
+                          <p className="mt-0.5 text-xl font-bold font-mono text-[#F4F8F6]">
+                            {pendingOrder.paymentInstructions.recommendedNumber}
+                          </p>
+                          <p className="text-xs text-smoke-300">
+                            {isSw ? 'Jina la Mpokeaji:' : 'Receiver:'}{' '}
+                            <span className="font-semibold text-[#F0F4F6]">
+                              {pendingOrder.paymentInstructions.receiverName}
+                            </span>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard
+                              ?.writeText(pendingOrder.paymentInstructions!.recommendedNumber)
+                              .then(() => {
+                                setCopiedSmsPayNum(true);
+                                window.setTimeout(() => setCopiedSmsPayNum(false), 1800);
+                              });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-400/15 border border-emerald-400/35 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/25 cursor-pointer shrink-0"
+                        >
+                          {copiedSmsPayNum ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{isSw ? 'Imenakiliwa' : 'Copied'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{isSw ? 'Nakili Namba' : 'Copy'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      {pendingOrder.paymentInstructions.allNumbers.length > 1 ? (
+                        <div className="pt-2 border-t border-smoke-500/25 flex flex-wrap gap-1.5">
+                          {pendingOrder.paymentInstructions.allNumbers.map((item) => (
+                            <span
+                              key={`${item.provider}-${item.number}`}
+                              className="px-2 py-0.5 rounded bg-[#1A2229] border border-smoke-500/25 text-[11px] font-mono text-[#DCE4EA]"
+                            >
+                              {item.provider}: {item.number}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   <div className="p-4 rounded-lg bg-[#14191E] border border-smoke-500/25 grid grid-cols-2 gap-3 text-xs">
                     <div>
@@ -1634,19 +1740,30 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                   ) : null}
 
                   <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      disabled={confirmingOrder}
-                      onClick={handleConfirmPendingOrder}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 text-[#0F171A] text-sm font-semibold cursor-pointer"
-                    >
-                      {confirmingOrder ? (
-                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                      )}
-                      <span>{isSw ? 'Thibitisha Malipo Sasa' : 'Confirm Payment Now'}</span>
-                    </button>
+                    {pendingOrder.mode === 'sandbox' ? (
+                      <button
+                        type="button"
+                        disabled={confirmingOrder}
+                        onClick={handleConfirmPendingOrder}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 text-[#0F171A] text-sm font-semibold cursor-pointer"
+                      >
+                        {confirmingOrder ? (
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                        )}
+                        <span>{isSw ? 'Thibitisha Malipo Sasa' : 'Confirm Payment Now'}</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-2 text-xs text-emerald-300 font-medium">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <span>
+                          {isSw
+                            ? 'Inasubiri SMS ya uthibitisho kutoka mtandao...'
+                            : 'Waiting for mobile money SMS confirmation...'}
+                        </span>
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => setPendingOrder(null)}

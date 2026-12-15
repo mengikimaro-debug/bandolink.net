@@ -184,6 +184,8 @@ function tsToIso(value: unknown): string {
 const DEFAULT_HEALTH: GatewayHealth = {
   selcomConfigured: false,
   callbackConfigured: false,
+  smsGatewayEnabled: false,
+  smsGatewaySecretConfigured: false,
   radiusConfigured: false,
   routerLoginUrl: 'http://hotspot.bandolink.net/login',
   radiusHost: 'radius.bandolink.net',

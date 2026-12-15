@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   Cpu,
   KeyRound,
   Loader2,
@@ -34,6 +36,7 @@ import {
   resolveSubscriptionStatus,
 } from '../lib/hotspotEngine';
 import type { HotspotPlan, HotspotSession, PaymentOrder, PaymentProvider } from '../lib/types';
+import type { SmsPaymentInstructions } from '../lib/smsGatewayEngine';
 import { MIKROTIK_RACK_BG } from './XenfiShowcaseSections';
 import {
   Popover,
@@ -97,8 +100,10 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
     plan: HotspotPlan;
     mode: string;
     message: string;
+    paymentInstructions?: SmsPaymentInstructions;
   } | null>(null);
   const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [copiedPayNumber, setCopiedPayNumber] = useState(false);
 
   const [voucherInput, setVoucherInput] = useState('');
   const [voucherError, setVoucherError] = useState('');
@@ -453,6 +458,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
         plan: selectedPlan,
         mode: data.mode || 'sandbox',
         message: data.message,
+        paymentInstructions: data.paymentInstructions,
       });
     } catch {
       setOrderError(copy.errors.networkError);
@@ -939,7 +945,11 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                   </div>
                 </div>
                 <span className="text-xs text-smoke-400 font-mono">
-                  {gatewayHealth.selcomConfigured ? copy.liveMode : copy.sandboxMode}
+                  {gatewayHealth.smsGatewayEnabled
+                    ? 'SMS Auto-Gateway (Live)'
+                    : gatewayHealth.selcomConfigured
+                      ? copy.liveMode
+                      : copy.sandboxMode}
                 </span>
               </div>
             </div>
@@ -994,13 +1004,84 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                       />
                       <div>
                         <p className="text-sm font-semibold text-[#EBF0EE]">
-                          {copy.autoConnectingTitle}
+                          {activeOrder.mode === 'sms-gateway'
+                            ? isSw
+                              ? 'Tuma Pesa Kwenye Namba Hii Kuwasha Wi-Fi'
+                              : 'Send Payment to This Number to Activate Wi-Fi'
+                            : copy.autoConnectingTitle}
                         </p>
                         <p className="mt-1 text-xs text-[#C7D2CE] leading-relaxed">
-                          {copy.autoConnectingSubtitle}
+                          {activeOrder.mode === 'sms-gateway'
+                            ? isSw
+                              ? 'Ukishatuma kiasi halisi hapa chini, mfumo utapokea SMS ya uthibitisho na kuwasha Wi-Fi yako kiotomatiki ndani ya sekunde chache.'
+                              : 'Once you send the exact amount below, our SMS Auto-Gateway detects confirmation and connects your Wi-Fi automatically.'
+                            : copy.autoConnectingSubtitle}
                         </p>
                       </div>
                     </div>
+
+                    {activeOrder.mode === 'sms-gateway' && activeOrder.paymentInstructions ? (
+                      <div className="p-4 rounded-lg bg-[#12181E] border border-emerald-400/35 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
+                              {activeOrder.paymentInstructions.recommendedLabel}
+                            </p>
+                            <p className="mt-0.5 text-xl font-bold font-mono tracking-tight text-[#F4F8F6]">
+                              {activeOrder.paymentInstructions.recommendedNumber}
+                            </p>
+                            <p className="text-xs text-[#A7B3AE]">
+                              {isSw ? 'Jina:' : 'Name:'}{' '}
+                              <span className="font-semibold text-[#EBF0EE]">
+                                {activeOrder.paymentInstructions.receiverName}
+                              </span>
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard
+                                ?.writeText(activeOrder.paymentInstructions!.recommendedNumber)
+                                .then(() => {
+                                  setCopiedPayNumber(true);
+                                  window.setTimeout(() => setCopiedPayNumber(false), 1800);
+                                });
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-400/15 border border-emerald-400/35 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/25 cursor-pointer shrink-0"
+                          >
+                            {copiedPayNumber ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{isSw ? 'Imenakiliwa' : 'Copied'}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{isSw ? 'Nakili Namba' : 'Copy'}</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        {activeOrder.paymentInstructions.allNumbers.length > 1 ? (
+                          <div className="pt-2.5 border-t border-white/[0.08] space-y-1">
+                            <p className="text-[11px] text-[#8E9B96]">
+                              {isSw ? 'Au tumia mtandao mwingine:' : 'Or pay via another network:'}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {activeOrder.paymentInstructions.allNumbers.map((item) => (
+                                <span
+                                  key={`${item.provider}-${item.number}`}
+                                  className="px-2 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-[11px] font-mono text-[#D5DFDC]"
+                                >
+                                  {item.provider}: {item.number}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
 
                     <div className="p-4 rounded-lg bg-[#101214] border border-white/[0.08] space-y-2">
                       <div className="flex items-center justify-between text-xs text-[#8E9B96]">
@@ -1030,7 +1111,11 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                       <div className="flex items-center justify-between text-xs text-[#8E9B96] pt-2 border-t border-white/[0.08]">
                         <span>{copy.paymentStatus}</span>
                         <span className="font-semibold text-amber-300">
-                          {copy.pendingUssdStatus}
+                          {activeOrder.mode === 'sms-gateway'
+                            ? isSw
+                              ? 'Inasubiri SMS ya Uthibitisho...'
+                              : 'Waiting for SMS Confirmation...'
+                            : copy.pendingUssdStatus}
                         </span>
                       </div>
                     </div>

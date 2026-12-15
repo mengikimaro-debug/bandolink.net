@@ -4,6 +4,7 @@ import { useHotspotStore } from '../../context/HotspotStoreContext';
 import { calculateRevenueMetrics, formatTzs } from '../../lib/hotspotEngine';
 import type { OrderStatus, PaymentOrder, PaymentProvider } from '../../lib/types';
 import { Button, Card, DataGrid, type ReuiDataGridColumn } from '../reui';
+import { SmsAutoGatewayPanel } from './SmsAutoGatewayPanel';
 
 export function PaymentsTab() {
   const { orders, vouchers, sessions } = useHotspotStore();
@@ -155,6 +156,9 @@ export function PaymentsTab() {
           </p>
         </div>
       </Card>
+
+      {/* Personal SMS Auto-Gateway Configuration & Live Tester */}
+      <SmsAutoGatewayPanel />
 
       {/* Transactions Ledger — ReUI DataGrid */}
       <DataGrid
