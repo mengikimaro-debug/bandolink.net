@@ -56,6 +56,7 @@ import type {
   HotspotPlan,
   PaymentOrder,
   PaymentProvider,
+  PortalContextData,
 } from '../lib/types';
 import { CustomerAuthView } from './CustomerAuthView';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -152,9 +153,47 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
   const { lang } = useLanguage();
   const isSw = lang === 'sw';
 
+  const [portalContext, setPortalContext] = useState<PortalContextData | null>(null);
+
+  const urlQueryParams = useMemo(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return {
+        resellerId: (sp.get('reseller') || sp.get('resellerId') || '').trim(),
+        sn: (sp.get('sn') || sp.get('serial') || '').trim(),
+      };
+    } catch {
+      return { resellerId: '', sn: '' };
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!urlQueryParams.resellerId && !urlQueryParams.sn) return;
+    let cancelled = false;
+    async function loadContext() {
+      try {
+        const qs = new URLSearchParams();
+        if (urlQueryParams.resellerId) qs.set('reseller', urlQueryParams.resellerId);
+        if (urlQueryParams.sn) qs.set('sn', urlQueryParams.sn);
+        const res = await fetch(`/api/public/portal-context?${qs.toString()}`);
+        const data = await res.json();
+        if (!cancelled && res.ok && data?.context) {
+          setPortalContext(data.context as PortalContextData);
+        }
+      } catch {
+        // ignore network errors
+      }
+    }
+    void loadContext();
+    return () => {
+      cancelled = true;
+    };
+  }, [urlQueryParams.resellerId, urlQueryParams.sn]);
+
+  const effectivePlans = portalContext?.scope === 'reseller' ? portalContext.plans : plans;
   const activePlans = useMemo(
-    () => plans.filter((p) => p.active && p.serviceType !== 'PPPoE'),
-    [plans]
+    () => effectivePlans.filter((p) => p.active && p.serviceType !== 'PPPoE'),
+    [effectivePlans]
   );
 
   const [savedCustomers, setSavedCustomers] = useState<CustomerAccount[]>(() =>
@@ -277,6 +316,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
       try {
         await fetch('/api/customers/sync', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ customer: sanitized }),
         });
@@ -300,6 +340,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
       try {
         const res = await fetch('/api/customers/register', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             fullName: input.fullName.trim(),
@@ -377,6 +418,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
       try {
         const res = await fetch('/api/customers/login', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone: cleanPhone, pin: cleanPin }),
         });
@@ -448,6 +490,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
       try {
         await fetch('/api/customers/logout', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ customerId: currentId }),
         });
@@ -647,6 +690,8 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
           planName: plan.name,
           amountTzs: plan.priceTzs,
           phone: normalizedPhone,
+          ...(portalContext?.resellerId ? { resellerId: portalContext.resellerId } : {}),
+          ...(urlQueryParams.sn ? { deviceSerial: urlQueryParams.sn } : {}),
         }),
       });
       const data = await res.json();
@@ -703,10 +748,36 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
 
     setVoucherBusy(true);
     try {
-      const res = await redeemVoucher(code, {
-        routerName: routers[0]?.name || 'BandoLink-Gateway-01',
-        apName: settings.wifiSsid || 'BandoLink-WiFi',
-      });
+      let apiRes: { ok: boolean; session?: any; message?: string } | null = null;
+      try {
+        const netRes = await fetch('/api/public/redeem-voucher', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code,
+            customerPhone: account.phone,
+            ...(portalContext?.resellerId ? { resellerId: portalContext.resellerId } : {}),
+            ...(urlQueryParams.sn ? { deviceSerial: urlQueryParams.sn } : {}),
+          }),
+        });
+        const netData = await netRes.json();
+        if (!netRes.ok) {
+          setVoucherError(netData?.message || (isSw ? 'Vocha imekataliwa.' : 'Voucher rejected.'));
+          return;
+        }
+        if (netData?.scope === 'reseller' && netData?.session) {
+          apiRes = { ok: true, session: netData.session };
+        }
+      } catch {
+        // fallback below
+      }
+
+      const res =
+        apiRes ||
+        (await redeemVoucher(code, {
+          routerName: routers[0]?.name || 'BandoLink-Gateway-01',
+          apName: portalContext?.wifiSsid || settings.wifiSsid || 'BandoLink-WiFi',
+        }));
 
       if (res.ok && res.session) {
         const nowIso = new Date().toISOString();
@@ -976,7 +1047,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
         cell: (row) => (
           <div className="whitespace-nowrap">
             <p className="text-xs font-medium text-[#DCE4EA]">{row.provider}</p>
-            <p className="text-[11px] font-mono text-smoke-400">{row.phone}</p>
+            <p className="text-[11px] tabular-nums text-smoke-400">{row.phone}</p>
           </div>
         ),
       },
@@ -986,7 +1057,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
         sortable: true,
         sortValue: (row) => new Date(row.createdAt).getTime() || 0,
         cell: (row) => (
-          <span className="text-xs font-mono text-smoke-300 whitespace-nowrap">
+          <span className="text-xs tabular-nums text-smoke-300 whitespace-nowrap">
             {new Date(row.createdAt).toLocaleString('en-GB', {
               day: '2-digit',
               month: 'short',
@@ -1004,7 +1075,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
         sortValue: (row) => row.amountTzs,
         cell: (row) => (
           <div className="whitespace-nowrap">
-            <p className="text-sm font-bold font-mono tabular-nums text-ace-200">
+            <p className="text-sm font-bold tabular-nums text-ace-200">
               {formatTzs(row.amountTzs)}
             </p>
             <p
@@ -1127,7 +1198,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                       aria-hidden="true"
                     />
                   </p>
-                  <p className="text-[11px] font-mono text-smoke-300 truncate">
+                  <p className="text-[11px] text-smoke-300 truncate">
                     <span className="hidden sm:inline">{wifiSsid} · </span>
                     <span className={sessionActive ? 'text-emerald-400' : 'text-smoke-300'}>
                       {sessionActive ? (isSw ? 'Imeunganishwa' : 'Connected') : isSw ? 'Nje ya Bando' : 'No Bundle'}
@@ -1314,7 +1385,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-bold text-[#F0F4F6] truncate">{account.fullName}</p>
-                <p className="text-xs font-mono text-ace-300 truncate">
+                <p className="text-xs text-ace-300 truncate">
                   {account.phone || account.email}
                 </p>
               </div>
@@ -1322,13 +1393,13 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
             <div className="mt-4 pt-4 border-t border-smoke-500/25 grid grid-cols-2 gap-3 text-xs">
               <div>
                 <p className="text-smoke-300">{isSw ? 'Mabando' : 'Bundles'}</p>
-                <p className="mt-0.5 font-mono text-sm font-semibold text-[#F0F4F6] tabular-nums">
+                <p className="mt-0.5 text-sm font-semibold text-[#F0F4F6] tabular-nums">
                   {stats.paidOrderCount}
                 </p>
               </div>
               <div>
                 <p className="text-smoke-300">{isSw ? 'Jumla' : 'Spent'}</p>
-                <p className="mt-0.5 font-mono text-sm font-semibold text-ace-200 tabular-nums">
+                <p className="mt-0.5 text-sm font-semibold text-ace-200 tabular-nums">
                   {formatTzs(stats.totalSpentTzs)}
                 </p>
               </div>
@@ -1408,14 +1479,14 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
               {/* Greeting Row (Mobile + Desktop) */}
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-mono text-ace-300">
+                  <p className="text-xs font-medium text-ace-300">
                     {isSw ? 'Akaunti ya Mteja' : 'Customer Account'}
                   </p>
                   <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#F0F4F6]">
                     {isSw ? `Habari, ${account.fullName}` : `Hello, ${account.fullName}`}
                   </h1>
                 </div>
-                <span className="font-mono text-xs text-smoke-300 bg-[#1B2229] border border-smoke-500/25 px-2.5 py-1.5 rounded-lg">
+                <span className="tabular-nums text-xs text-smoke-300 bg-[#1B2229] border border-smoke-500/25 px-2.5 py-1.5 rounded-lg">
                   {account.phone || account.email}
                 </span>
               </div>
@@ -1450,7 +1521,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                       </p>
                       <p
                         data-testid="customer-countdown"
-                        className="mt-1 text-3xl sm:text-4xl font-bold font-mono tabular-nums text-emerald-400"
+                        className="mt-1 text-3xl sm:text-4xl font-bold tabular-nums text-emerald-400"
                       >
                         {countdownText}
                       </p>
@@ -1520,7 +1591,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                         <WifiOff className="w-5 h-5" aria-hidden="true" />
                       </div>
                       <div>
-                        <p className="text-xs font-mono text-ace-300">{wifiSsid}</p>
+                        <p className="text-xs font-medium text-ace-300">{wifiSsid}</p>
                         <h2 className="text-lg font-bold text-[#F0F4F6]">
                           {isSw ? 'Huna Bando la Wi-Fi Hai Kwa Sasa' : 'No Active Wi-Fi Bundle Right Now'}
                         </h2>
@@ -1549,19 +1620,19 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
               <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-xl border border-smoke-500/25 bg-[#1B2229] p-3.5 sm:p-4 flex flex-col justify-between">
                   <p className="text-[11px] sm:text-xs text-smoke-300">{isSw ? 'Mabando' : 'Bundles'}</p>
-                  <p className="mt-1.5 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#F0F4F6]">
+                  <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums text-[#F0F4F6]">
                     {stats.paidOrderCount}
                   </p>
                 </div>
                 <div className="rounded-xl border border-smoke-500/25 bg-[#1B2229] p-3.5 sm:p-4 flex flex-col justify-between">
                   <p className="text-[11px] sm:text-xs text-smoke-300">{isSw ? 'Vocha Zako' : 'Vouchers'}</p>
-                  <p className="mt-1.5 text-lg sm:text-xl font-bold font-mono tabular-nums text-[#F0F4F6]">
+                  <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums text-[#F0F4F6]">
                     {stats.savedVoucherCount}
                   </p>
                 </div>
                 <div className="rounded-xl border border-smoke-500/25 bg-[#1B2229] p-3.5 sm:p-4 flex flex-col justify-between">
                   <p className="text-[11px] sm:text-xs text-smoke-300">{isSw ? 'Jumla' : 'Spent'}</p>
-                  <p className="mt-1.5 text-base sm:text-xl font-bold font-mono tabular-nums text-ace-200 truncate">
+                  <p className="mt-1.5 text-base sm:text-xl font-bold tabular-nums text-ace-200 truncate">
                     {formatTzs(stats.totalSpentTzs)}
                   </p>
                 </div>
@@ -1607,12 +1678,12 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                       <div key={ord.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-[#F0F4F6] truncate">{ord.planName}</p>
-                          <p className="text-xs text-smoke-300 font-mono truncate">
+                          <p className="text-xs text-smoke-300 truncate">
                             {ord.provider} · {ord.voucherCode || ord.orderId}
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <p className="text-sm font-bold font-mono tabular-nums text-ace-200">
+                          <p className="text-sm font-bold tabular-nums text-ace-200">
                             {formatTzs(ord.amountTzs)}
                           </p>
                           <p className="text-[11px] text-emerald-400 font-medium">{ord.status}</p>
@@ -1629,14 +1700,16 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
           {activeTab === 'bundles' ? (
             <section className="space-y-5">
               <div>
-                <p className="text-xs font-mono text-ace-300">{wifiSsid}</p>
+                <p className="text-xs font-medium text-ace-300">
+                  {portalContext?.wifiSsid || wifiSsid}
+                </p>
                 <h1 className="text-xl sm:text-2xl font-bold text-[#F0F4F6]">
-                  {isSw ? 'Chagua Kifurushi cha Wi-Fi' : 'Choose a Wi-Fi Bundle'}
+                  {isSw ? 'Nunua Bando Moja kwa Moja (Automatic bila Vocha)' : 'Buy Wi-Fi Bundle (Auto-Connect without Voucher)'}
                 </h1>
                 <p className="mt-1 text-sm text-smoke-300">
                   {isSw
-                    ? 'Lipa kwa simu na intaneti itawaka moja kwa moja kwenye akaunti yako.'
-                    : 'Pay via Mobile Money and your Wi-Fi activates automatically on your account.'}
+                    ? 'Lipa kwa simu na intaneti itawaka moja kwa moja bila kuhitaji kuingiza namba ya vocha. Au tumia tab ya Vocha kama tayari unayo vocha.'
+                    : 'Pay via Mobile Money and connect automatically without typing a voucher code, or switch to Vouchers if you already have a code.'}
                 </p>
               </div>
 
@@ -1647,7 +1720,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                       <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
                     </div>
                     <div>
-                      <p className="text-xs font-mono text-ace-300">
+                      <p className="text-xs font-medium text-ace-300">
                         Order {pendingOrder.orderId} · {pendingOrder.provider}
                       </p>
                       <h2 className="text-lg font-bold text-[#F0F4F6]">
@@ -1670,7 +1743,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                           <p className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
                             {pendingOrder.paymentInstructions.recommendedLabel}
                           </p>
-                          <p className="mt-0.5 text-xl font-bold font-mono text-[#F4F8F6]">
+                          <p className="mt-0.5 text-xl font-bold tabular-nums text-[#F4F8F6]">
                             {pendingOrder.paymentInstructions.recommendedNumber}
                           </p>
                           <p className="text-xs text-smoke-300">
@@ -1727,7 +1800,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                     </div>
                     <div>
                       <p className="text-smoke-400">{isSw ? 'Kiasi' : 'Amount'}</p>
-                      <p className="mt-0.5 font-mono font-bold text-ace-200">
+                      <p className="mt-0.5 tabular-nums font-bold text-ace-200">
                         {formatTzs(pendingOrder.plan.priceTzs)}
                       </p>
                     </div>
@@ -1808,7 +1881,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                               {selected ? <Check className="w-3.5 h-3.5" /> : null}
                             </span>
                           </div>
-                          <p className="mt-3 text-xl font-bold font-mono tabular-nums text-ace-200">
+                          <p className="mt-3 text-xl font-bold tabular-nums text-ace-200">
                             {formatTzs(plan.priceTzs)}
                           </p>
                         </button>
@@ -1855,7 +1928,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                           if (norm) setPayProvider(detectMobileProvider(norm));
                         }}
                         placeholder="0754 123 456"
-                        className="w-full rounded-lg border border-smoke-500/35 bg-[#14191E] px-3.5 py-2.5 text-sm font-mono text-[#F0F4F6] placeholder:text-smoke-400 focus:border-ace-300 focus:outline-none"
+                        className="w-full rounded-lg border border-smoke-500/35 bg-[#14191E] px-3.5 py-2.5 text-sm tabular-nums text-[#F0F4F6] placeholder:text-smoke-400 focus:border-ace-300 focus:outline-none"
                       />
                     </div>
 
@@ -1895,7 +1968,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
           {activeTab === 'vouchers' ? (
             <section className="space-y-5">
               <div>
-                <p className="text-xs font-mono text-ace-300">
+                <p className="text-xs font-medium text-ace-300">
                   {isSw ? 'Vocha za Wi-Fi' : 'Wi-Fi Vouchers'}
                 </p>
                 <h1 className="text-xl sm:text-2xl font-bold text-[#F0F4F6]">
@@ -2010,7 +2083,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
           {activeTab === 'history' ? (
             <section className="space-y-5">
               <div>
-                <p className="text-xs font-mono text-ace-300">
+                <p className="text-xs font-medium text-ace-300">
                   {isSw ? 'Risiti na Malipo' : 'Orders & Receipts'}
                 </p>
                 <h1 className="text-xl sm:text-2xl font-bold text-[#F0F4F6]">
@@ -2119,7 +2192,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
           {activeTab === 'account' ? (
             <section className="space-y-5">
               <div>
-                <p className="text-xs font-mono text-ace-300">
+                <p className="text-xs font-medium text-ace-300">
                   {isSw ? 'Mipangilio na Msaada' : 'Profile & Support'}
                 </p>
                 <h1 className="text-xl sm:text-2xl font-bold text-[#F0F4F6]">
@@ -2153,7 +2226,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                           type="tel"
                           value={editPhone}
                           onChange={(e) => setEditPhone(e.target.value)}
-                          className="font-mono"
+                          className="tabular-nums"
                         />
                       </div>
                     </div>
@@ -2263,7 +2336,7 @@ export function CustomerApp({ onNavigate }: CustomerAppProps) {
                         <div key={m.id} className="rounded-lg bg-[#14191E] border border-smoke-500/20 p-3 text-xs">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-[#F0F4F6]">{m.subject}</span>
-                            <span className="text-emerald-400 font-mono">{m.status}</span>
+                            <span className="text-emerald-400 font-medium">{m.status}</span>
                           </div>
                           <p className="mt-1 text-smoke-300">{m.message}</p>
                         </div>

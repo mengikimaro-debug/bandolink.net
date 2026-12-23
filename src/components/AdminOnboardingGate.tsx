@@ -4,17 +4,13 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronDown,
-  Clock,
   Cpu,
-  Database,
   Lock,
   LogIn,
   LogOut,
   Router,
   ShieldCheck,
   Smartphone,
-  UserCheck,
-  UserPlus,
   Wifi,
 } from 'lucide-react';
 import { useHotspotStore } from '../context/HotspotStoreContext';
@@ -82,36 +78,24 @@ function resolveInitialTier(): SubscriptionTier {
   return 'Standard';
 }
 
-function formatShortDateTime(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboardingGateProps) {
   const {
     user,
     operatorProfile,
-    savedAccounts,
+    ownerStatus,
     onboardingStage,
     settings,
     routers,
     accessPoints,
     signOutAdmin,
-    registerOperator,
-    loginOperator,
+    claimPlatformOwner,
+    loginPlatformOwner,
     linkDeviceToWorkspace,
   } = useHotspotStore();
   const { lang } = useLanguage();
   const isSw = lang === 'sw';
 
-  const [entryTab, setEntryTab] = useState<'join' | 'login' | 'link'>('join');
+  const isOwnerClaimed = ownerStatus.claimed;
   const [openTopbarPop, setOpenTopbarPop] = useState<string | null>(null);
   const [selectedTier, setSelectedTier] = useState<SubscriptionTier>(() => resolveInitialTier());
 
@@ -126,17 +110,20 @@ export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboard
     setSelectedTier(resolveInitialTier());
   }, []);
 
-  // Account registration fields
+  // First-run Platform Owner Claim fields
   const [businessName, setBusinessName] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [claimPassword, setClaimPassword] = useState('');
+  const [claimPasswordConfirm, setClaimPasswordConfirm] = useState('');
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
   const [registerBusy, setRegisterBusy] = useState(false);
 
-  // Returning operator login fields
+  // Returning Platform Owner login fields
   const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
 
@@ -159,7 +146,7 @@ export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboard
     return detectHardwareBySerialPrefix(normalizedSerial);
   }, [normalizedSerial]);
 
-  async function handleRegisterSubmit(e: React.FormEvent) {
+  async function handleOwnerClaimSubmit(e: React.FormEvent) {
     e.preventDefault();
     setAuthError('');
     setAuthNotice('');
@@ -183,54 +170,76 @@ export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboard
       setAuthError(isSw ? 'Weka barua pepe sahihi.' : 'Enter a valid email address.');
       return;
     }
+    if (claimPassword.trim().length < 6) {
+      setAuthError(
+        isSw
+          ? 'Weka nenosiri la mmiliki lenye angalau herufi au namba 6.'
+          : 'Choose an owner password of at least 6 characters.'
+      );
+      return;
+    }
+    if (claimPassword !== claimPasswordConfirm) {
+      setAuthError(
+        isSw
+          ? 'Nenosiri ulizoweka hazifanani. Hakikisha umezirudia sawa.'
+          : 'Passwords do not match.'
+      );
+      return;
+    }
 
     setRegisterBusy(true);
     try {
-      const res = await registerOperator({
+      const res = await claimPlatformOwner({
         businessName,
         fullName,
         phone,
         email,
+        password: claimPassword,
         selectedTier,
       });
       if (!res.ok) {
-        setAuthError(res.error || (isSw ? 'Usajili umeshindwa.' : 'Registration failed.'));
+        setAuthError(res.error || (isSw ? 'Imeshindwa kusajili Mmiliki.' : 'Owner setup failed.'));
         return;
       }
-      if (res.recognizedExisting) {
-        setAuthNotice(
-          isSw
-            ? 'Akaunti yako imetambuliwa kutoka kwenye database! Taarifa na vifaa vyako vimerejeshwa.'
-            : 'Your existing account was recognized from the database and your saved workspace was restored.'
-        );
-      }
+      setClaimPassword('');
+      setClaimPasswordConfirm('');
+      setAuthNotice(
+        isSw
+          ? 'Umetambuliwa kama Mmiliki wa Mfumo! Dashibodi yako imefunguliwa.'
+          : 'You are now verified as the Platform Owner!'
+      );
     } finally {
       setRegisterBusy(false);
     }
   }
 
-  async function handleReturningLogin(identifierOverride?: string) {
-    const targetIdentifier = (identifierOverride ?? loginIdentifier).trim();
+  async function handleOwnerLoginSubmit(e: React.FormEvent) {
+    e.preventDefault();
     setLoginError('');
-    if (!targetIdentifier) {
+    if (!loginPassword.trim()) {
       setLoginError(
         isSw
-          ? 'Weka barua pepe au namba ya simu uliyosajilia awali.'
-          : 'Enter the email or phone number you registered with.'
+          ? 'Weka nenosiri la Mmiliki wa Mfumo.'
+          : 'Enter your Platform Owner password.'
       );
       return;
     }
     setLoginBusy(true);
     try {
-      const res = await loginOperator(targetIdentifier);
+      const res = await loginPlatformOwner({
+        identifier: loginIdentifier.trim() || undefined,
+        password: loginPassword,
+      });
       if (!res.ok) {
         setLoginError(
           res.error ||
             (isSw
-              ? 'Akaunti haijapatikana. Hakikisha barua pepe au namba ya simu ni sahihi.'
-              : 'Account not found. Check your email or phone number, or register first.')
+              ? 'Nenosiri au taarifa za mmiliki si sahihi.'
+              : 'Invalid owner credentials.')
         );
+        return;
       }
+      setLoginPassword('');
     } finally {
       setLoginBusy(false);
     }
@@ -284,8 +293,6 @@ export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboard
   }
 
   const isStepTwo = onboardingStage === 'needs_device';
-  const operatorDisplayName =
-    user?.displayName || operatorProfile?.fullName || user?.email || operatorProfile?.businessName || '';
 
   return (
     <div className="min-h-screen bg-[#14191E] text-[#F0F4F6] flex flex-col relative">
@@ -401,30 +408,31 @@ export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboard
                 <PopoverTitle>
                   {isStepTwo
                     ? isSw
-                      ? 'Hatua 2: Unganisha Kifaa'
-                      : 'Step 2: Link Hardware'
-                    : isSw
-                      ? 'Hatua 1: Jiunge au Ingia'
-                      : 'Step 1: Join or Sign In'}
+                      ? 'Unganisha Kifaa (MikroTik / AP)'
+                      : 'Link Hardware (MikroTik / AP)'
+                    : isOwnerClaimed
+                      ? isSw
+                        ? 'Kuingia kwa Mmiliki'
+                        : 'Platform Owner Login'
+                      : isSw
+                        ? 'Utambuzi wa Mmiliki wa Kifaa/Mfumo'
+                        : 'Claim Platform Owner'}
                 </PopoverTitle>
                 <PopoverDescription>
                   {isSw
-                    ? 'Kuingia ni bure; unganisha MikroTik au AP kufungua dashibodi.'
-                    : 'Login is free; link your MikroTik or AP to unlock the dashboard.'}
+                    ? 'Hii ni sehemu ya Mmiliki wa Mfumo pekee — wateja wanatumia /portal au /app.'
+                    : 'This area is strictly for the Platform Owner — Wi-Fi customers use /portal or /app.'}
                 </PopoverDescription>
               </PopoverHeader>
               <div className="p-2 space-y-1">
-                {!isStepTwo ? (
-                  <PopoverItem
-                    icon={<Router className="w-3.5 h-3.5" aria-hidden="true" />}
-                    title={isSw ? 'Link Kifaa Kwanza (Hatua 4)' : 'Link Hardware First (4 Steps)'}
-                    description={isSw ? 'Anza kuunganisha MikroTik au AP mara moja.' : 'Jump straight to 4-step device setup.'}
-                    onClick={() => {
-                      setEntryTab('link');
-                      setOpenTopbarPop(null);
-                    }}
-                  />
-                ) : null}
+                <PopoverItem
+                  icon={<Wifi className="w-3.5 h-3.5" aria-hidden="true" />}
+                  title={isSw ? 'Muonekano wa Mteja (/portal)' : 'Customer Portal Preview'}
+                  onClick={() => {
+                    setOpenTopbarPop(null);
+                    onNavigate('/portal');
+                  }}
+                />
                 <PopoverItem
                   icon={<Smartphone className="w-3.5 h-3.5" aria-hidden="true" />}
                   title={isSw ? 'App ya Mteja' : 'Customer App'}
@@ -448,247 +456,222 @@ export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboard
       </header>
 
       <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-6 py-10 md:py-14">
-        {/* 2-Step Progress Indicator */}
-        <div className="max-w-2xl mx-auto mb-8">
-          <div className="grid grid-cols-2 gap-3">
-            <div
-              className={`p-3.5 rounded-xl border flex items-center gap-3 ${
-                isStepTwo
-                  ? 'bg-ace-500/20 border-ace-300/50 text-ace-100'
-                  : 'bg-[#1F272E] border-ace-300/60 text-[#F0F4F6]'
-              }`}
-            >
-              <div className="w-7 h-7 rounded-full bg-ace-300 text-[#12181D] font-bold text-xs flex items-center justify-center shrink-0">
-                {isStepTwo ? <CheckCircle2 className="w-4 h-4" /> : '1'}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">
-                  {isSw ? 'Hatua 1: Jiunge / Ingia' : 'Step 1: Join / Sign In'}
-                </p>
-                <p className="text-[11px] text-smoke-300 truncate">
-                  {isStepTwo
-                    ? operatorDisplayName
-                    : isSw
-                      ? 'Sajili au ingia akaunti iliyopo'
-                      : 'Register or sign into saved account'}
-                </p>
-              </div>
-            </div>
-
-            <div
-              className={`p-3.5 rounded-xl border flex items-center gap-3 ${
-                isStepTwo
-                  ? 'bg-[#1F272E] border-ace-300/60 text-[#F0F4F6]'
-                  : 'bg-[#22252A] border-smoke-500/30 text-smoke-300'
-              }`}
-            >
-              <div
-                className={`w-7 h-7 rounded-full font-bold text-xs flex items-center justify-center shrink-0 ${
-                  isStepTwo ? 'bg-ace-300 text-[#12181D]' : 'bg-smoke-700 text-smoke-200'
-                }`}
-              >
-                2
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">
-                  {isSw ? 'Hatua 2: Link MikroTik / AP' : 'Step 2: Link MikroTik / AP'}
-                </p>
-                <p className="text-[11px] text-smoke-400 truncate">
-                  {isSw ? 'Unganisha kwa Serial Number' : 'Bind hardware by Serial Number'}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <div className="max-w-2xl mx-auto bg-[#1D252C] border border-ace-400/30 rounded-2xl p-6 md:p-8 shadow-2xl">
           {!isStepTwo ? (
             <>
               <div className="mb-6">
-                <p className="text-xs font-mono text-emerald-400 mb-1.5 flex items-center gap-1.5">
-                  <Database className="w-3.5 h-3.5" aria-hidden="true" />
+                <p className="text-xs font-semibold text-emerald-400 mb-1.5 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
-                    {isSw
-                      ? 'BandoLink.net · Akaunti ya Msimamizi (Login Bure)'
-                      : 'BandoLink.net · Operator Account (Free Login)'}
+                    {isOwnerClaimed
+                      ? isSw
+                        ? 'BandoLink.net · Kituo cha Mmiliki (Imelindwa kwa Nenosiri)'
+                        : 'BandoLink.net · Platform Owner Console (Password Protected)'
+                      : isSw
+                        ? 'BandoLink.net · Utambuzi wa Mmiliki wa Kwanza'
+                        : 'BandoLink.net · First-Run Platform Owner Setup'}
                   </span>
                 </p>
                 <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#F0F4F6]">
-                  {isSw
-                    ? 'Jiunge, Ingia au Link MikroTik / AP Yako'
-                    : 'Join, Sign In, or Link Your MikroTik / AP'}
+                  {isOwnerClaimed
+                    ? isSw
+                      ? 'Ingia Kama Mmiliki wa Mfumo'
+                      : 'Sign In as Platform Owner'
+                    : isSw
+                      ? 'Tambua Akaunti Yako Kama Mmiliki wa Mfumo'
+                      : 'Claim Your Platform Owner Account'}
                 </h1>
                 <p className="mt-2.5 text-sm md:text-[15px] text-[#BCC8D0] leading-relaxed">
-                  {isSw
-                    ? 'Kuingia na kujisajili ni bure — taarifa zako na vifaa vya MikroTik/AP vinahifadhiwa kwenye database ili ukitoka na kurudi mfumo ukutambue. Ada ya mwezi inatumika kwa uendeshaji wa mfumo pekee.'
-                    : 'Joining and signing in are always free — your profile and MikroTik/AP hardware are saved so returning logins restore your setup. Monthly fees apply strictly to active system operations.'}
+                  {isOwnerClaimed
+                    ? isSw
+                      ? 'Sehemu hii ni ya Mmiliki wa Mfumo pekee kusimamia bei za vifurushi, kutoa voucher, na kupokea malipo ya wateja. Wateja wako wananunua intaneti kupitia /portal au /app.'
+                      : 'This workspace is reserved for the Platform Owner to manage bundle prices, print vouchers, and monitor customer payments.'
+                    : isSw
+                      ? 'Weka taarifa zako za biashara na nenosiri lako la siri ili mfumo ukutambue kama Mmiliki pekee (hakuna ada ya mwezi kwa mmiliki na mtu mwingine hawezi kuingia hapa).'
+                      : 'Set your business profile and owner password to claim this server as the sole Platform Owner.'}
                 </p>
               </div>
 
-              {/* 3-Mode Switcher: Join (New) vs Sign In (Existing) vs Link Device First */}
-              <div
-                role="tablist"
-                aria-label={isSw ? 'Njia ya kuanza' : 'Onboarding method'}
-                className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-[#0C100F] border border-white/[0.08] rounded-xl mb-6"
-              >
-                <button
-                  role="tab"
-                  type="button"
-                  aria-selected={entryTab === 'join'}
-                  onClick={() => setEntryTab('join')}
-                  className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                    entryTab === 'join'
-                      ? 'bg-emerald-400 text-slate-950'
-                      : 'text-[#9AA6A1] hover:text-[#EBF0EE]'
-                  }`}
-                >
-                  <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isSw ? 'Jiunge (Mpya)' : 'Join (New)'}</span>
-                </button>
-                <button
-                  role="tab"
-                  type="button"
-                  aria-selected={entryTab === 'login'}
-                  onClick={() => setEntryTab('login')}
-                  className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                    entryTab === 'login'
-                      ? 'bg-emerald-400 text-slate-950'
-                      : 'text-[#9AA6A1] hover:text-[#EBF0EE]'
-                  }`}
-                >
-                  <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {isSw ? 'Ingia (Akaunti Iliyopo)' : 'Sign In (Existing)'}
-                    {savedAccounts.length > 0 ? ` (${savedAccounts.length})` : ''}
-                  </span>
-                </button>
-                <button
-                  role="tab"
-                  type="button"
-                  aria-selected={entryTab === 'link'}
-                  onClick={() => setEntryTab('link')}
-                  className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                    entryTab === 'link'
-                      ? 'bg-emerald-400 text-slate-950'
-                      : 'text-[#9AA6A1] hover:text-[#EBF0EE]'
-                  }`}
-                >
-                  <Router className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isSw ? 'Link Kifaa Kwanza' : 'Link Hardware First'}</span>
-                </button>
-              </div>
-
-              {entryTab === 'join' ? (
-                <div className="space-y-5">
-                  <form onSubmit={handleRegisterSubmit} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="onb-biz" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
-                          {isSw ? 'Jina la Biashara / Hotspot' : 'Business / Hotspot Name'}
-                        </label>
-                        <input
-                          id="onb-biz"
-                          type="text"
-                          value={businessName}
-                          onChange={(e) => setBusinessName(e.target.value)}
-                          placeholder={isSw ? 'Mfano: Kilimanjaro Wi-Fi' : 'e.g. Kilimanjaro Wi-Fi'}
-                          className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="onb-name" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
-                          {isSw ? 'Jina Lako Kamili' : 'Your Full Name'}
-                        </label>
-                        <input
-                          id="onb-name"
-                          type="text"
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                          placeholder={isSw ? 'Mfano: Juma Hassan' : 'e.g. Juma Hassan'}
-                          className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
-                        />
-                      </div>
+              {!isOwnerClaimed ? (
+                <form onSubmit={handleOwnerClaimSubmit} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="onb-biz" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
+                        {isSw ? 'Jina la Biashara / Hotspot' : 'Business / Hotspot Name'}
+                      </label>
+                      <input
+                        id="onb-biz"
+                        type="text"
+                        value={businessName}
+                        onChange={(e) => setBusinessName(e.target.value)}
+                        placeholder={isSw ? 'Mfano: Kilimanjaro Wi-Fi' : 'e.g. Kilimanjaro Wi-Fi'}
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
+                      />
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="onb-phone" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
-                          {isSw ? 'Namba ya Simu ya Biashara' : 'Business Phone Number'}
-                        </label>
-                        <input
-                          id="onb-phone"
-                          type="tel"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          placeholder="0754 123 456"
-                          className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="onb-email" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
-                          {isSw ? 'Barua Pepe (Email)' : 'Email Address'}
-                        </label>
-                        <input
-                          id="onb-email"
-                          type="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="admin@hotspotyako.co.tz"
-                          className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
-                        />
-                      </div>
+                    <div>
+                      <label htmlFor="onb-name" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
+                        {isSw ? 'Jina Lako Kamili (Mmiliki)' : 'Owner Full Name'}
+                      </label>
+                      <input
+                        id="onb-name"
+                        type="text"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder={isSw ? 'Mfano: Juma Hassan' : 'e.g. Juma Hassan'}
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
+                      />
                     </div>
+                  </div>
 
-                    {authNotice ? (
-                      <p role="status" className="text-xs text-emerald-200 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3.5 py-2.5">
-                        {authNotice}
-                      </p>
-                    ) : null}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="onb-phone" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
+                        {isSw ? 'Namba ya Simu ya Mmiliki' : 'Owner Phone Number'}
+                      </label>
+                      <input
+                        id="onb-phone"
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="0754 123 456"
+                        className="w-full px-3.5 py-2.5 text-sm tabular-nums bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="onb-email" className="block text-xs font-medium text-[#C8D2CE] mb-1.5">
+                        {isSw ? 'Barua Pepe ya Mmiliki' : 'Owner Email Address'}
+                      </label>
+                      <input
+                        id="onb-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="mmiliki@bandolink.net"
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  </div>
 
-                    {authError ? (
-                      <p role="alert" className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-3.5 py-2.5">
-                        {authError}
-                      </p>
-                    ) : null}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-white/[0.08]">
+                    <div>
+                      <label htmlFor="onb-owner-pass" className="block text-xs font-medium text-emerald-300 mb-1.5">
+                        {isSw ? 'Tengeneza Nenosiri la Mmiliki' : 'Create Owner Password'}
+                      </label>
+                      <input
+                        id="onb-owner-pass"
+                        type="password"
+                        autoComplete="new-password"
+                        value={claimPassword}
+                        onChange={(e) => setClaimPassword(e.target.value)}
+                        placeholder={isSw ? 'Angalau herufi 6' : 'At least 6 characters'}
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-emerald-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="onb-owner-pass2" className="block text-xs font-medium text-emerald-300 mb-1.5">
+                        {isSw ? 'Thibitisha Nenosiri' : 'Confirm Owner Password'}
+                      </label>
+                      <input
+                        id="onb-owner-pass2"
+                        type="password"
+                        autoComplete="new-password"
+                        value={claimPasswordConfirm}
+                        onChange={(e) => setClaimPasswordConfirm(e.target.value)}
+                        placeholder={isSw ? 'Rudia nenosiri' : 'Repeat password'}
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-emerald-500/40 rounded-lg text-[#EBF0EE] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  </div>
 
-                    <button
-                      type="submit"
-                      disabled={registerBusy}
-                      className="w-full py-3 px-4 text-sm font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <span>
-                        {registerBusy
-                          ? isSw
-                            ? 'Inahifadhi Akaunti Kwenye Database...'
-                            : 'Saving Account to Database...'
-                          : isSw
-                            ? 'Jiunge & Hifadhi Akaunti'
-                            : 'Join & Save Account'}
-                      </span>
-                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </form>
-                </div>
-              ) : entryTab === 'login' ? (
-                <div className="space-y-5">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleReturningLogin();
-                    }}
-                    className="space-y-4"
+                  {authNotice ? (
+                    <p role="status" className="text-xs text-emerald-200 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3.5 py-2.5">
+                      {authNotice}
+                    </p>
+                  ) : null}
+
+                  {authError ? (
+                    <p role="alert" className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-3.5 py-2.5">
+                      {authError}
+                    </p>
+                  ) : null}
+
+                  <button
+                    type="submit"
+                    disabled={registerBusy}
+                    className="w-full py-3 px-4 text-sm font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {registerBusy
+                        ? isSw
+                          ? 'Inahifadhi Mmiliki wa Mfumo...'
+                          : 'Saving Platform Owner...'
+                        : isSw
+                          ? 'Thibitisha Kuwa Mmiliki & Fungua Dashibodi'
+                          : 'Claim Owner Access & Open Dashboard'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </form>
+              ) : (
+                <div className="space-y-5">
+                  {ownerStatus.ownerSummary ? (
+                    <div className="p-4 rounded-xl bg-[#0C100F] border border-emerald-500/30 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-emerald-400">
+                          {isSw ? 'Mmiliki Aliyetambuliwa Kwenye Seva' : 'Verified Server Owner'}
+                        </p>
+                        <p className="mt-1 text-sm font-bold text-[#F0F4F6] truncate">
+                          {ownerStatus.ownerSummary.businessName} — {ownerStatus.ownerSummary.fullName}
+                        </p>
+                        {(ownerStatus.ownerSummary.emailHint || ownerStatus.ownerSummary.phoneHint) ? (
+                          <p className="text-xs text-[#9AA6A1] mt-0.5">
+                            {[ownerStatus.ownerSummary.emailHint, ownerStatus.ownerSummary.phoneHint]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 rounded-md shrink-0">
+                        Owner
+                      </span>
+                    </div>
+                  ) : null}
+
+                  <form onSubmit={handleOwnerLoginSubmit} className="space-y-4">
                     <div>
                       <label htmlFor="onb-login-id" className="block text-xs font-medium text-[#D2DCE2] mb-1.5">
-                        {isSw ? 'Barua Pepe au Namba ya Simu' : 'Registered Email or Phone Number'}
+                        {isSw
+                          ? 'Barua Pepe au Namba ya Simu ya Mmiliki'
+                          : 'Owner Email or Phone Number'}
                       </label>
                       <input
                         id="onb-login-id"
                         type="text"
+                        autoComplete="username"
                         value={loginIdentifier}
                         onChange={(e) => setLoginIdentifier(e.target.value)}
-                        placeholder="admin@hotspotyako.co.tz / 0754123456"
+                        placeholder={
+                          ownerStatus.ownerSummary?.emailHint ||
+                          ownerStatus.ownerSummary?.phoneHint ||
+                          'admin@hotspotyako.co.tz'
+                        }
                         className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-smoke-500/40 rounded-lg text-[#F0F4F6] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="onb-login-pass" className="block text-xs font-medium text-emerald-300 mb-1.5">
+                        {isSw ? 'Nenosiri la Mmiliki' : 'Owner Password'}
+                      </label>
+                      <input
+                        id="onb-login-pass"
+                        type="password"
+                        autoComplete="current-password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder={isSw ? 'Weka nenosiri lako la Admin' : 'Enter your Admin password'}
+                        className="w-full px-3.5 py-2.5 text-sm bg-[#1C1D22] border border-emerald-500/40 rounded-lg text-[#F0F4F6] placeholder:text-[#8A9893] focus:outline-none focus:border-emerald-400"
                       />
                     </div>
 
@@ -707,95 +690,22 @@ export function AdminOnboardingGate({ onNavigate, onDeviceLinked }: AdminOnboard
                       <span>
                         {loginBusy
                           ? isSw
-                            ? 'Inatafuta Akaunti...'
-                            : 'Signing In...'
+                            ? 'Inathibitisha Mmiliki...'
+                            : 'Verifying Owner...'
                           : isSw
-                            ? 'Ingia na Rejesha Mfumo Wangu'
-                            : 'Sign In & Restore Workspace'}
+                            ? 'Ingia Kwenye Dashibodi ya Mmiliki'
+                            : 'Sign In to Owner Dashboard'}
                       </span>
                     </button>
                   </form>
-
-                  {savedAccounts.length > 0 ? (
-                    <div className="pt-2 border-t border-white/[0.08] space-y-2.5">
-                      <p className="text-xs font-semibold text-[#C8D2CE] flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-                        <span>
-                          {isSw
-                            ? 'Akaunti Zilizohifadhiwa Kwenye Mfumo (Bofya Kuingia):'
-                            : 'Saved Accounts Recognized on This Device (Click to Sign In):'}
-                        </span>
-                      </p>
-                      <div className="space-y-2">
-                        {savedAccounts.map((acc) => (
-                          <button
-                            key={acc.id}
-                            type="button"
-                            disabled={loginBusy}
-                            onClick={() => handleReturningLogin(acc.email || acc.phone)}
-                            className="w-full p-3.5 rounded-xl border border-white/[0.1] bg-[#0C100F] hover:border-emerald-400/60 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-[#F0F4F6] truncate">
-                                {acc.businessName} — {acc.fullName}
-                              </p>
-                              <p className="text-[11px] font-mono text-[#9AA6A1] truncate">
-                                {acc.email} · {acc.phone}
-                              </p>
-                              <p className="text-[11px] text-[#7F8C87] mt-0.5">
-                                {acc.lastLogoutAt
-                                  ? `${isSw ? 'Alitoka:' : 'Last out:'} ${formatShortDateTime(acc.lastLogoutAt)}`
-                                  : `${isSw ? 'Alijiunga:' : 'Joined:'} ${formatShortDateTime(acc.joinedAt)}`}
-                              </p>
-                            </div>
-                            <span className="text-xs font-semibold text-emerald-400 shrink-0">
-                              {isSw ? 'Ingia →' : 'Sign In →'}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
-              ) : (
-                <HardwareLinkForm
-                  isSw={isSw}
-                  showBusinessNameField
-                  hardwareKind={hardwareKind}
-                  setHardwareKind={setHardwareKind}
-                  serialInput={serialInput}
-                  setSerialInput={setSerialInput}
-                  serialHint={serialHint}
-                  deviceName={deviceName}
-                  setDeviceName={setDeviceName}
-                  deviceLocation={deviceLocation}
-                  setDeviceLocation={setDeviceLocation}
-                  wifiSsid={wifiSsid}
-                  setWifiSsid={setWifiSsid}
-                  deviceType={deviceType}
-                  setDeviceType={setDeviceType}
-                  apVendor={apVendor}
-                  setApVendor={setApVendor}
-                  deviceAddress={deviceAddress}
-                  setDeviceAddress={setDeviceAddress}
-                  deviceBizName={deviceBizName}
-                  setDeviceBizName={setDeviceBizName}
-                  radiusHost={settings.radiusHost}
-                  existingSerials={[
-                    ...routers.map((r) => r.serialNumber),
-                    ...accessPoints.map((a) => a.serialNumber || ''),
-                  ]}
-                  linkError={linkError}
-                  linkBusy={linkBusy}
-                  onSubmit={handleLinkDeviceSubmit}
-                />
               )}
             </>
           ) : (
             <>
               <div className="flex items-start justify-between gap-4 mb-6">
                 <div>
-                  <p className="text-xs font-mono text-emerald-400 mb-1.5">
+                  <p className="text-xs font-semibold text-emerald-400 mb-1.5">
                     {isSw ? 'Hatua ya 2 kati ya 2 · Unganisha Kifaa' : 'Step 2 of 2 · Link Hardware'}
                   </p>
                   <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#EBF0EE]">
@@ -1022,7 +932,7 @@ export function HardwareLinkForm({
       {/* Guided 4-Step Setup Progress Header — ReUI Stepper */}
       <div className="space-y-3">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-mono font-semibold text-emerald-400">
+          <span className="font-semibold tabular-nums text-emerald-400">
             {isSw
               ? `Setup ya Kifaa · Hatua ${setupStep} / 4`
               : `Device Setup · Step ${setupStep} of 4`}

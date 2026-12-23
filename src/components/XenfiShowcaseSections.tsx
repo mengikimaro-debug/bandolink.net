@@ -246,18 +246,18 @@ export function PerspectiveHardwareShowcase({
 
       <div className="relative z-10 max-w-[1200px] mx-auto px-6">
         <div className="max-w-3xl mx-auto text-center">
-          <p className="text-xs font-medium text-ace-300 font-mono mb-3">{copy.kicker}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-ace-300 mb-3">{copy.kicker}</p>
           <h2
-            className="text-3xl md:text-4xl font-bold tracking-tight text-[#F0F4F6] leading-[1.12]"
+            className="text-3xl md:text-4xl font-bold tracking-tight text-[#F0F4F6] leading-[1.15]"
             style={{ textWrap: 'balance' }}
           >
             {copy.headline}
           </h2>
           <p className="mt-4 text-base sm:text-[17px] text-[#DCE4EA] leading-relaxed">{copy.paragraph1}</p>
-          <p className="mt-2.5 text-sm sm:text-[15px] text-[#BCC8D0] leading-relaxed">{copy.paragraph2}</p>
+          <p className="mt-2 text-sm sm:text-[15px] text-[#BCC8D0] leading-relaxed">{copy.paragraph2}</p>
         </div>
 
-        {/* 3D Perspective Scroll-Parallax Module Grid (XenFi Signature Effect) */}
+        {/* 3D Perspective Scroll-Parallax Module Grid */}
         <div className="mt-14 [perspective:1100px]">
           <div
             className="space-y-5 origin-top will-change-transform transition-transform duration-150 ease-out"
@@ -284,7 +284,7 @@ export function PerspectiveHardwareShowcase({
                       <div className="p-2.5 rounded-lg bg-ace-500/20 text-ace-300">
                         <Icon className="w-5 h-5" aria-hidden="true" />
                       </div>
-                      <span className="text-xs font-mono text-ace-300 tabular-nums">
+                      <span className="text-xs font-semibold text-ace-300 tabular-nums">
                         {liveBadge}
                       </span>
                     </div>
@@ -314,7 +314,7 @@ export function PerspectiveHardwareShowcase({
                       <div className="p-2.5 rounded-lg bg-ace-500/20 text-ace-300">
                         <Icon className="w-5 h-5" aria-hidden="true" />
                       </div>
-                      <span className="text-xs font-mono text-ace-300 tabular-nums">
+                      <span className="text-xs font-semibold text-ace-300 tabular-nums">
                         {liveBadge}
                       </span>
                     </div>
@@ -368,11 +368,10 @@ export function NightShiftTimeline({ copy }: { copy: PublicCopy['nightShift'] })
   return (
     <section ref={sectionRef} className="py-20 bg-[#14191E] border-b border-smoke-500/25">
       <div className="max-w-[1200px] mx-auto px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        {/* Left Sticky Summary Column */}
         <div className="lg:col-span-5 lg:sticky lg:top-24">
-          <p className="text-xs font-medium text-ace-300 font-mono mb-3">{copy.kicker}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-ace-300 mb-3">{copy.kicker}</p>
           <h2
-            className="text-3xl md:text-4xl font-bold tracking-tight text-[#F0F4F6] leading-[1.12]"
+            className="text-3xl md:text-4xl font-bold tracking-tight text-[#F0F4F6] leading-[1.15]"
             style={{ textWrap: 'balance' }}
           >
             {copy.headline}
@@ -383,20 +382,19 @@ export function NightShiftTimeline({ copy }: { copy: PublicCopy['nightShift'] })
 
           <div className="mt-8 p-6 rounded-xl bg-[#202932] border border-ace-400/30">
             <p className="text-xs text-ace-200">{copy.takingsLabel}</p>
-            <p className="mt-2 text-3xl md:text-4xl font-bold font-mono tabular-nums text-ace-200">
+            <p className="mt-2 text-3xl md:text-4xl font-bold tabular-nums text-ace-200">
               {formatTzs(displayedTotal)}
             </p>
-            <p className="mt-2 text-xs text-smoke-300 font-mono">
+            <p className="mt-2 text-xs text-smoke-300">
               M-Pesa · Mixx by Yas · Airtel Money · Halopesa
             </p>
           </div>
         </div>
 
-        {/* Right Automated Night Shift Event Stream */}
         <div className="lg:col-span-7 rounded-xl bg-[#22252A] border border-smoke-500/30 overflow-hidden">
           <div className="px-6 py-4 border-b border-smoke-500/25 bg-[#1F2830] flex items-center justify-between gap-4 text-xs">
             <span className="font-medium text-[#F0F4F6]">{copy.logHeader}</span>
-            <span className="font-mono text-ace-300 shrink-0">{copy.logWindow}</span>
+            <span className="font-medium text-ace-300 shrink-0">{copy.logWindow}</span>
           </div>
 
           <ul className="divide-y divide-smoke-500/20">
@@ -412,28 +410,28 @@ export function NightShiftTimeline({ copy }: { copy: PublicCopy['nightShift'] })
                     : 'opacity-0 translate-y-3'
                 }`}
               >
-                <span className="font-mono text-xs text-ace-300 tabular-nums shrink-0 sm:pt-0.5">
+                <span className="text-xs font-medium text-ace-300 tabular-nums shrink-0 sm:pt-0.5">
                   {ev.time}
                 </span>
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="text-sm font-semibold text-[#F0F4F6]">{ev.title}</h3>
                     {ev.amountTzs ? (
-                      <span className="font-mono text-xs font-semibold tabular-nums text-ace-300">
+                      <span className="text-xs font-semibold tabular-nums text-ace-300">
                         +{formatTzs(ev.amountTzs)}
                       </span>
                     ) : null}
                   </div>
                   <p className="mt-1 text-xs text-smoke-300 leading-relaxed">{ev.detail}</p>
                 </div>
-                <span className="text-[11px] font-mono text-[#A5B3BB] whitespace-nowrap shrink-0">
+                <span className="text-[11px] text-[#A5B3BB] whitespace-nowrap shrink-0">
                   {ev.category}
                 </span>
               </li>
             ))}
 
             <li className="px-6 py-4 bg-ace-500/18 flex items-center gap-5">
-              <span className="font-mono text-xs font-semibold text-ace-200 tabular-nums shrink-0">
+              <span className="text-xs font-semibold text-ace-200 tabular-nums shrink-0">
                 {copy.closingTime}
               </span>
               <p className="text-sm font-medium text-[#F0F4F6]">{copy.closingText}</p>
@@ -448,10 +446,9 @@ export function NightShiftTimeline({ copy }: { copy: PublicCopy['nightShift'] })
 interface KineticHeadlineCTAProps {
   copy: PublicCopy['closingCta'];
   onNavigate: (path: string) => void;
-  onBuyBundle?: () => void;
 }
 
-export function KineticHeadlineCTA({ copy, onNavigate, onBuyBundle }: KineticHeadlineCTAProps) {
+export function KineticHeadlineCTA({ copy, onNavigate }: KineticHeadlineCTAProps) {
   const ctaRef = useRef<HTMLElement>(null);
   const inView = useInViewOnce(ctaRef, 0.25);
   const prefersReduced = usePrefersReducedMotion();
@@ -462,7 +459,6 @@ export function KineticHeadlineCTA({ copy, onNavigate, onBuyBundle }: KineticHea
       ref={ctaRef}
       className="relative overflow-hidden py-24 bg-[#171E24] border-t border-smoke-500/25"
     >
-      {/* Blended MikroTik Fiber & NOC Rack Background */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <img
           src={NETWORK_NOC_BG}
@@ -482,7 +478,7 @@ export function KineticHeadlineCTA({ copy, onNavigate, onBuyBundle }: KineticHea
 
       <div className="relative z-10 max-w-[900px] mx-auto px-6 text-center">
         <h2
-          className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[#F0F4F6] leading-[1.12]"
+          className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[#F0F4F6] leading-[1.15]"
           style={{ textWrap: 'balance' }}
         >
           <span>{copy.prefix} </span>
@@ -512,7 +508,7 @@ export function KineticHeadlineCTA({ copy, onNavigate, onBuyBundle }: KineticHea
         <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
           <button
             type="button"
-            onClick={() => onNavigate('/admin')}
+            onClick={() => onNavigate('/jisajili')}
             className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>{copy.primaryCta}</span>
@@ -520,7 +516,7 @@ export function KineticHeadlineCTA({ copy, onNavigate, onBuyBundle }: KineticHea
           </button>
           <button
             type="button"
-            onClick={() => (onBuyBundle ? onBuyBundle() : onNavigate('/portal'))}
+            onClick={() => onNavigate('/ingia')}
             className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#F0F4F6] bg-smoke-800/80 hover:bg-smoke-700/90 border border-smoke-500/40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>{copy.secondaryCta}</span>

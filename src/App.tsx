@@ -6,13 +6,18 @@ import { PublicWebsite } from './components/PublicWebsite';
 import { CaptivePortal } from './components/CaptivePortal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CustomerApp } from './components/CustomerApp';
+import { ResellerPortal } from './components/ResellerPortal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
-type AppRoute = '/' | '/portal' | '/admin' | '/app';
+type AppRoute = '/' | '/portal' | '/admin' | '/app' | '/reseller' | '/billing' | '/ingia' | '/jisajili';
 
 function resolveRoute(pathname: string): AppRoute {
   if (pathname.startsWith('/portal')) return '/portal';
   if (pathname.startsWith('/admin')) return '/admin';
+  if (pathname.startsWith('/ingia') || pathname.startsWith('/login')) return '/ingia';
+  if (pathname.startsWith('/jisajili') || pathname.startsWith('/register')) return '/jisajili';
+  if (pathname.startsWith('/billing') || pathname.startsWith('/mfumo-wa-bill')) return '/billing';
+  if (pathname.startsWith('/reseller') || pathname.startsWith('/wakala')) return '/reseller';
   if (pathname.startsWith('/app') || pathname.startsWith('/mteja') || pathname.startsWith('/customer')) {
     return '/app';
   }
@@ -43,6 +48,19 @@ function RouterShell() {
     setRoute(resolved);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
+
+  if (route === '/reseller' || route === '/billing' || route === '/ingia' || route === '/jisajili') {
+    return (
+      <>
+        <ResellerPortal
+          onNavigate={navigate}
+          defaultRole={route === '/billing' || route === '/jisajili' ? 'Billing Operator' : undefined}
+          defaultAuthMode={route === '/jisajili' ? 'register' : 'login'}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
 
   if (route === '/app') {
     return (

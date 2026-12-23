@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,7 +23,7 @@ import {
   validateDeviceSetupStep,
   type DeviceSetupStepNumber,
 } from '../../lib/hotspotEngine';
-import type { ApBand, ApPortalMode, ApStatus, ApVendor } from '../../lib/types';
+import type { AccessPoint, ApBand, ApPortalMode, ApStatus, ApVendor, OwnerResellerSummary } from '../../lib/types';
 
 const VENDORS: ApVendor[] = [
   'Ubiquiti UniFi',
@@ -41,9 +41,20 @@ const VENDORS: ApVendor[] = [
 const BANDS: ApBand[] = ['Wi-Fi 6', 'Dual-Band', '5GHz', '2.4GHz'];
 
 export function AccessPointsTab() {
-  const { accessPoints, routers, settings, addAccessPoint, updateAccessPoint, deleteAccessPoint } =
-    useHotspotStore();
+  const {
+    operatorProfile,
+    ownerToken,
+    accessPoints,
+    routers,
+    settings,
+    addAccessPoint,
+    updateAccessPoint,
+    deleteAccessPoint,
+  } = useHotspotStore();
+  const isPlatformOwner = Boolean(operatorProfile?.isPlatformOwner);
 
+  const [resellers, setResellers] = useState<OwnerResellerSummary[]>([]);
+  const [targetOwnerId, setTargetOwnerId] = useState<string>('self');
   const [selectedApId, setSelectedApId] = useState<string>(accessPoints[0]?.id || '');
   const [copiedPortal, setCopiedPortal] = useState(false);
 
@@ -69,9 +80,45 @@ export function AccessPointsTab() {
   const portalOrigin =
     typeof window !== 'undefined' ? window.location.origin : 'https://bandolink.net';
 
+  const loadOwnerResellers = useCallback(async () => {
+    if (!isPlatformOwner) return;
+    try {
+      const res = await fetch('/api/owner/resellers', {
+        headers: ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {},
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && Array.isArray(data.resellers)) {
+        setResellers(data.resellers);
+      }
+    } catch {
+      // Ignore network errors
+    }
+  }, [isPlatformOwner, ownerToken]);
+
+  useEffect(() => {
+    void loadOwnerResellers();
+  }, [loadOwnerResellers]);
+
+  const clientAps = useMemo(
+    () =>
+      resellers.flatMap((r) =>
+        (r.accessPoints || []).map((ap) => ({
+          ...ap,
+          _resellerId: r.id,
+          _clientBusiness: r.businessName,
+        }))
+      ),
+    [resellers]
+  );
+
+  const allApsCombined = useMemo<Array<AccessPoint & { _resellerId?: string; _clientBusiness?: string }>>(
+    () => [...accessPoints, ...clientAps],
+    [accessPoints, clientAps]
+  );
+
   const selectedAp = useMemo(
-    () => accessPoints.find((a) => a.id === selectedApId) || accessPoints[0] || null,
-    [accessPoints, selectedApId]
+    () => allApsCombined.find((a) => a.id === selectedApId) || allApsCombined[0] || null,
+    [allApsCombined, selectedApId]
   );
 
   const linkedRouter = useMemo(
@@ -87,6 +134,9 @@ export function AccessPointsTab() {
   const selectedApPortalUrl = useMemo(() => {
     if (!selectedAp) return '';
     const sn = normalizeSerialNumber(selectedAp.serialNumber || selectedAp.id);
+    if (selectedAp._resellerId) {
+      return `${portalOrigin}/portal?reseller=${encodeURIComponent(selectedAp._resellerId)}&sn=${sn}`;
+    }
     return `${portalOrigin}/portal?sn=${sn}`;
   }, [portalOrigin, selectedAp]);
 
@@ -126,6 +176,7 @@ export function AccessPointsTab() {
       setSetupStep(2);
       return;
     }
+    const apSerialPool = allApsCombined.map((a) => a.serialNumber || '');
     if (setupStep === 2) {
       const check = validateDeviceSetupStep({
         step: 2,
@@ -133,7 +184,7 @@ export function AccessPointsTab() {
         serialNumber,
         deviceName: name,
         deviceLocation: location,
-        existingSerials: accessPoints.map((a) => a.serialNumber || ''),
+        existingSerials: apSerialPool,
         lang: 'sw',
       });
       if (!check.valid) {
@@ -154,7 +205,7 @@ export function AccessPointsTab() {
         serialNumber,
         deviceName: name,
         deviceLocation: location,
-        existingSerials: accessPoints.map((a) => a.serialNumber || ''),
+        existingSerials: apSerialPool,
         requireMac: true,
         macAddress,
         lang: 'sw',
@@ -188,7 +239,7 @@ export function AccessPointsTab() {
       serialNumber: cleanSerial,
       deviceName: name,
       deviceLocation: location,
-      existingSerials: accessPoints.map((a) => a.serialNumber || ''),
+      existingSerials: allApsCombined.map((a) => a.serialNumber || ''),
       requireMac: true,
       macAddress,
       setupConfirmed,
@@ -202,7 +253,7 @@ export function AccessPointsTab() {
     const isStandalone = portalMode === 'Standalone Captive Portal';
     const targetRouterId = isStandalone ? 'standalone' : routerId || routers[0]?.id;
     const parentRouter = isStandalone ? undefined : routers.find((r) => r.id === targetRouterId);
-    if (!isStandalone && !parentRouter) {
+    if (!isStandalone && !parentRouter && targetOwnerId === 'self') {
       setFormError('Chagua Gateway inayoiongoza au badili hali kuwa "Standalone Captive Portal".');
       return;
     }
@@ -211,6 +262,53 @@ export function AccessPointsTab() {
       return;
     }
     const cleanMac = macAddress.trim().toUpperCase();
+
+    if (isPlatformOwner && targetOwnerId !== 'self') {
+      try {
+        const res = await fetch(`/api/owner/resellers/${encodeURIComponent(targetOwnerId)}/devices`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+          },
+          body: JSON.stringify({
+            kind: 'accessPoint',
+            name: name.trim(),
+            vendor,
+            model: model.trim(),
+            serialNumber: cleanSerial,
+            portalMode,
+            routerId: isStandalone ? 'standalone' : parentRouter?.id || 'standalone',
+            macAddress: cleanMac,
+            ipAddress: ipAddress.trim() || '10.5.50.10',
+            ssid: ssid.trim() || settings.wifiSsid,
+            band,
+            channel: channel.trim() || 'Auto',
+            vlanId: Math.max(0, Math.min(4094, Number(vlanId) || 0)),
+            location: location.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.device) {
+          setFormError(data?.message || 'Imeshindwa kuhifadhi AP ya mteja.');
+          return;
+        }
+        await loadOwnerResellers();
+        setSelectedApId(data.device.id);
+        setName('');
+        setSerialNumber('');
+        setMacAddress('');
+        setLocation('');
+        setSetupConfirmed(false);
+        setSetupStep(1);
+        setFormNotice(
+          `Access Point "${data.device.name}" (SN: ${data.device.serialNumber}) imeongezwa kwa ${data.reseller?.businessName || 'mteja'}!`
+        );
+      } catch {
+        setFormError('Tatizo la mtandao wakati wa kuhifadhi AP ya mteja.');
+      }
+      return;
+    }
 
     const created = await addAccessPoint({
       name: name.trim(),
@@ -245,6 +343,23 @@ export function AccessPointsTab() {
     );
   }
 
+  async function handleDeleteClientAp(resellerId: string, deviceId: string) {
+    try {
+      const res = await fetch(
+        `/api/owner/resellers/${encodeURIComponent(resellerId)}/devices/accessPoint/${encodeURIComponent(deviceId)}`,
+        {
+          method: 'DELETE',
+          headers: ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {},
+        }
+      );
+      if (res.ok) {
+        await loadOwnerResellers();
+      }
+    } catch {
+      // ignore transient error
+    }
+  }
+
   async function handleCycleStatus(apId: string, current: ApStatus) {
     const next: ApStatus = current === 'Online' ? 'Maintenance' : current === 'Maintenance' ? 'Offline' : 'Online';
     await updateAccessPoint(apId, { status: next });
@@ -252,6 +367,21 @@ export function AccessPointsTab() {
 
   return (
     <div className="space-y-6">
+      {isPlatformOwner ? (
+        <section className="bg-emerald-950 text-emerald-50 border border-emerald-800 rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-emerald-300">
+              Mmiliki Mkuu wa Mfumo · Access Points Zisizo na Kikomo
+            </p>
+            <p className="text-xs text-emerald-100/90 mt-0.5">
+              Weka Access Points nyingi kadri unavyotaka — za kwako mwenyewe au za wateja/resellers wako ({accessPoints.length} zako · {clientAps.length} za wateja).
+            </p>
+          </div>
+          <span className="text-xs font-mono font-semibold bg-emerald-900/90 border border-emerald-700 px-3 py-1.5 rounded-lg text-emerald-200">
+            Jumla: {allApsCombined.length} APs (Unlimited)
+          </span>
+        </section>
+      ) : null}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Add Access Point Step-by-Step Setup */}
         <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6">
@@ -304,6 +434,26 @@ export function AccessPointsTab() {
           <form onSubmit={handleAddAp} className="mt-5 space-y-3.5" noValidate>
             {setupStep === 1 ? (
               <>
+                {isPlatformOwner ? (
+                  <div>
+                    <label htmlFor="ap-owner-scope" className="block text-xs font-medium text-slate-700 mb-1">
+                      Access Point hii ni ya nani? (Umiliki)
+                    </label>
+                    <select
+                      id="ap-owner-scope"
+                      value={targetOwnerId}
+                      onChange={(e) => setTargetOwnerId(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-emerald-50/70 border border-emerald-300 rounded-lg focus:outline-none focus:border-emerald-700 font-medium text-slate-900"
+                    >
+                      <option value="self">Za Kwangu Mwenyewe (Mmiliki wa Mfumo)</option>
+                      {resellers.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          Mteja / Reseller: {r.businessName} ({r.fullName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
                 <div>
                   <label htmlFor="ap-mode" className="block text-xs font-medium text-slate-700 mb-1">
                     Hatua 1: Njia ya Muunganisho (Portal Mode)
@@ -710,6 +860,67 @@ export function AccessPointsTab() {
               </tbody>
             </table>
           </div>
+
+          {isPlatformOwner && clientAps.length > 0 ? (
+            <div className="border-t border-slate-200">
+              <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800">
+                  Access Points za Wateja / Resellers ({clientAps.length})
+                </span>
+                <span className="text-[11px] text-slate-500">Bofya kupata URL ya Captive Portal ya mteja</span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {clientAps.map((ap) => {
+                  const isSelected = selectedAp?.id === ap.id;
+                  return (
+                    <div
+                      key={`${ap._resellerId}-${ap.id}`}
+                      className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                        isSelected ? 'bg-emerald-50/40' : 'hover:bg-slate-50/70'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedApId(ap.id)}
+                        className="text-left cursor-pointer min-w-0 flex-1"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-950 text-sm">{ap.name}</span>
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800">
+                            Mteja: {ap._clientBusiness}
+                          </span>
+                        </div>
+                        <p className="text-xs font-mono text-slate-600 mt-0.5">
+                          SN: {ap.serialNumber || ap.id} · SSID: {ap.ssid} · {ap.ipAddress}
+                        </p>
+                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedApId(ap.id)}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer ${
+                            isSelected
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          {isSelected ? 'Imechaguliwa' : 'Portal URL'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Futa AP ya mteja ${ap.name}`}
+                          onClick={() => void handleDeleteClientAp(ap._resellerId, ap.id)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </section>
       </div>
 

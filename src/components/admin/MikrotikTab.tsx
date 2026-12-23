@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,12 +32,26 @@ import type {
   GatewayDeviceType,
   IdentifiedDeviceResult,
   MikrotikInspectResult,
+  MikrotikRouter,
+  OwnerResellerSummary,
 } from '../../lib/types';
 
 export function MikrotikTab() {
-  const { routers, accessPoints, plans, settings, addRouter, updateRouter, deleteRouter } =
-    useHotspotStore();
+  const {
+    operatorProfile,
+    ownerToken,
+    routers,
+    accessPoints,
+    plans,
+    settings,
+    addRouter,
+    updateRouter,
+    deleteRouter,
+  } = useHotspotStore();
+  const isPlatformOwner = Boolean(operatorProfile?.isPlatformOwner);
 
+  const [resellers, setResellers] = useState<OwnerResellerSummary[]>([]);
+  const [targetOwnerId, setTargetOwnerId] = useState<string>('self');
   const [selectedRouterId, setSelectedRouterId] = useState<string>(routers[0]?.id || '');
   const [scriptView, setScriptView] = useState<'rsc' | 'wireguard' | 'loginHtml'>('rsc');
   const [radiusSecretInput, setRadiusSecretInput] = useState('BandoLinkRadius2026');
@@ -77,9 +91,46 @@ export function MikrotikTab() {
   const [inspecting, setInspecting] = useState(false);
   const [inspectResult, setInspectResult] = useState<MikrotikInspectResult | null>(null);
 
+  const loadOwnerResellers = useCallback(async () => {
+    if (!isPlatformOwner) return;
+    try {
+      const res = await fetch('/api/owner/resellers', {
+        headers: ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {},
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && Array.isArray(data.resellers)) {
+        setResellers(data.resellers);
+      }
+    } catch {
+      // Non-fatal if offline
+    }
+  }, [isPlatformOwner, ownerToken]);
+
+  useEffect(() => {
+    void loadOwnerResellers();
+  }, [loadOwnerResellers]);
+
+  const clientRouters = useMemo(
+    () =>
+      resellers.flatMap((r) =>
+        (r.routers || []).map((rtr) => ({
+          ...rtr,
+          _resellerId: r.id,
+          _clientBusiness: r.businessName,
+          _clientOwner: r.fullName,
+        }))
+      ),
+    [resellers]
+  );
+
+  const allRoutersCombined = useMemo<Array<MikrotikRouter & { _resellerId?: string; _clientBusiness?: string }>>(
+    () => [...routers, ...clientRouters],
+    [clientRouters, routers]
+  );
+
   const selectedRouter = useMemo(
-    () => routers.find((r) => r.id === selectedRouterId) || routers[0] || null,
-    [routers, selectedRouterId]
+    () => allRoutersCombined.find((r) => r.id === selectedRouterId) || allRoutersCombined[0] || null,
+    [allRoutersCombined, selectedRouterId]
   );
 
   const portalOrigin =
@@ -202,6 +253,7 @@ export function MikrotikTab() {
       setSetupStep(2);
       return;
     }
+    const serialPool = allRoutersCombined.map((r) => r.serialNumber);
     if (setupStep === 2) {
       const check = validateDeviceSetupStep({
         step: 2,
@@ -209,7 +261,7 @@ export function MikrotikTab() {
         serialNumber,
         deviceName: name,
         deviceLocation: location,
-        existingSerials: routers.map((r) => r.serialNumber),
+        existingSerials: serialPool,
         lang: 'sw',
       });
       if (!check.valid) {
@@ -235,7 +287,7 @@ export function MikrotikTab() {
         serialNumber,
         deviceName: name,
         deviceLocation: location,
-        existingSerials: routers.map((r) => r.serialNumber),
+        existingSerials: serialPool,
         lang: 'sw',
       });
       if (!check.valid) {
@@ -263,7 +315,7 @@ export function MikrotikTab() {
       serialNumber: cleanSerial,
       deviceName: name,
       deviceLocation: location,
-      existingSerials: routers.map((r) => r.serialNumber),
+      existingSerials: allRoutersCombined.map((r) => r.serialNumber),
       setupConfirmed,
       lang: 'sw',
     });
@@ -278,6 +330,54 @@ export function MikrotikTab() {
     const portNum = Number(apiPort);
     if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
       setFormError('Weka namba sahihi ya port (mfano: 8729 kwa API-SSL au 443 kwa HTTPS).');
+      return;
+    }
+
+    if (isPlatformOwner && targetOwnerId !== 'self') {
+      try {
+        const res = await fetch(`/api/owner/resellers/${encodeURIComponent(targetOwnerId)}/devices`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+          },
+          body: JSON.stringify({
+            kind: 'router',
+            name: name.trim(),
+            deviceType,
+            serialNumber: cleanSerial,
+            location: location.trim(),
+            address: address.trim(),
+            apiPort: portNum,
+            useTls,
+            username: username.trim() || 'bandolink-api',
+            routerOsVersion,
+            hotspotInterface: hotspotInterface.trim() || 'bridge-hotspot',
+            hotspotSubnet: hotspotSubnet.trim() || '10.5.50.0/24',
+            captiveLoginUrl: `${portalOrigin}/portal?reseller=${encodeURIComponent(targetOwnerId)}&sn=${cleanSerial}`,
+            wireguardEnabled,
+            wireguardIp: wireguardEnabled ? wireguardIp.trim() || '10.88.0.20/24' : undefined,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.device) {
+          setFormError(data?.message || 'Imeshindwa kuhifadhi router ya mteja.');
+          return;
+        }
+        await loadOwnerResellers();
+        setSelectedRouterId(data.device.id);
+        setName('');
+        setSerialNumber('');
+        setLocation('');
+        setAddress('');
+        setSetupConfirmed(false);
+        setSetupStep(1);
+        setFormNotice(
+          `Router "${data.device.name}" (SN: ${data.device.serialNumber}) imeongezwa kwenye akaunti ya ${data.reseller?.businessName || 'mteja'}!`
+        );
+      } catch {
+        setFormError('Tatizo la mtandao wakati wa kuhifadhi kifaa cha mteja.');
+      }
       return;
     }
 
@@ -310,6 +410,23 @@ export function MikrotikTab() {
     setFormNotice(
       `Setup imekamilika! "${created.name}" (SN: ${created.serialNumber}) imeunganishwa — pakua skripti ya .rsc au WireGuard VPN kulia/chini.`
     );
+  }
+
+  async function handleDeleteClientRouter(resellerId: string, deviceId: string) {
+    try {
+      const res = await fetch(
+        `/api/owner/resellers/${encodeURIComponent(resellerId)}/devices/router/${encodeURIComponent(deviceId)}`,
+        {
+          method: 'DELETE',
+          headers: ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {},
+        }
+      );
+      if (res.ok) {
+        await loadOwnerResellers();
+      }
+    } catch {
+      // ignore transient error
+    }
   }
 
   async function handleInspectSelected() {
@@ -392,6 +509,22 @@ export function MikrotikTab() {
 
   return (
     <div className="space-y-6">
+      {isPlatformOwner ? (
+        <section className="bg-emerald-950 text-emerald-50 border border-emerald-800 rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-emerald-300">
+              Mmiliki Mkuu wa Mfumo · MikroTik &amp; Gateways Zisizo na Kikomo
+            </p>
+            <p className="text-xs text-emerald-100/90 mt-0.5">
+              Unaweza kuongeza MikroTik nyingi kadri unavyotaka — za kwako mwenyewe au za wateja/resellers wako ({routers.length} zako · {clientRouters.length} za wateja).
+            </p>
+          </div>
+          <span className="text-xs font-mono font-semibold bg-emerald-900/90 border border-emerald-700 px-3 py-1.5 rounded-lg text-emerald-200">
+            Jumla: {allRoutersCombined.length} (Unlimited)
+          </span>
+        </section>
+      ) : null}
+
       {/* Universal Serial Number Device Recognition Panel */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -521,6 +654,26 @@ export function MikrotikTab() {
           <form onSubmit={handleAddRouter} className="mt-5 space-y-3.5" noValidate>
             {setupStep === 1 ? (
               <>
+                {isPlatformOwner ? (
+                  <div>
+                    <label htmlFor="rtr-owner-scope" className="block text-xs font-medium text-slate-700 mb-1">
+                      Kifaa hiki ni cha nani? (Umiliki)
+                    </label>
+                    <select
+                      id="rtr-owner-scope"
+                      value={targetOwnerId}
+                      onChange={(e) => setTargetOwnerId(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-emerald-50/70 border border-emerald-300 rounded-lg focus:outline-none focus:border-emerald-700 font-medium text-slate-900"
+                    >
+                      <option value="self">Za Kwangu Mwenyewe (Mmiliki wa Mfumo)</option>
+                      {resellers.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          Mteja / Reseller: {r.businessName} ({r.fullName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
                 <div>
                   <label htmlFor="rtr-type" className="block text-xs font-medium text-slate-700 mb-1">
                     Hatua 1: Aina ya Kifaa (Gateway / NAS)
@@ -868,6 +1021,11 @@ export function MikrotikTab() {
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span className="font-semibold text-slate-950">{rtr.name}</span>
                         <span className="text-xs text-slate-500">· {dt}</span>
+                        {isPlatformOwner ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                            Za Kwangu
+                          </span>
+                        ) : null}
                       </div>
                       <p className="mt-1 text-xs font-mono text-emerald-800">
                         SN: {rtr.serialNumber}
@@ -924,6 +1082,73 @@ export function MikrotikTab() {
               })
             )}
           </div>
+
+          {isPlatformOwner && clientRouters.length > 0 ? (
+            <div className="border-t border-slate-200">
+              <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800">
+                  MikroTik za Wateja / Resellers ({clientRouters.length})
+                </span>
+                <span className="text-[11px] text-slate-500">Zinasimamiwa chini ya udhibiti wako</span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {clientRouters.map((rtr) => {
+                  const isSelected = selectedRouter?.id === rtr.id;
+                  return (
+                    <div
+                      key={`${rtr._resellerId}-${rtr.id}`}
+                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isSelected ? 'bg-emerald-50/40' : 'hover:bg-slate-50/70'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRouterId(rtr.id);
+                          setInspectResult(null);
+                        }}
+                        className="text-left flex-1 cursor-pointer min-w-0"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-950 text-sm">{rtr.name}</span>
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800">
+                            Mteja: {rtr._clientBusiness}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs font-mono text-emerald-800">
+                          SN: {rtr.serialNumber} · {rtr.address}:{rtr.apiPort}
+                        </p>
+                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedRouterId(rtr.id);
+                            setInspectResult(null);
+                          }}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          {isSelected ? 'Imechaguliwa' : 'Skripti (.rsc)'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Futa router ya mteja ${rtr.name}`}
+                          onClick={() => void handleDeleteClientRouter(rtr._resellerId, rtr.id)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
 
           {selectedRouter ? (
             <div className="p-5 bg-slate-50 border-t border-slate-200 space-y-3">

@@ -388,8 +388,9 @@ export function generateGatewayConfig(params: {
   plans: HotspotPlan[];
   portalOrigin: string;
   radiusSecret?: string;
+  resellerId?: string;
 }): string {
-  const { router, settings, plans, portalOrigin } = params;
+  const { router, settings, plans, portalOrigin, resellerId } = params;
   const deviceType: GatewayDeviceType = router.deviceType || 'MikroTik RouterOS';
   const serial = sanitizeRscString(normalizeSerialNumber(router.serialNumber || router.id));
   const secret = sanitizeRscString(params.radiusSecret || 'BADILISHA_RADIUS_SECRET_16_CHARS');
@@ -403,7 +404,10 @@ export function generateGatewayConfig(params: {
   );
   const portalBase = portalOrigin.replace(/\/+$/, '') || 'https://bandolink.net';
   const portalDomain = sanitizeRscString(portalBase.replace(/^https?:\/\//, '').split('/')[0] || 'bandolink.net');
-  const portalWithSerial = `${portalBase}/portal?sn=${serial}`;
+  const cleanResellerId = resellerId ? sanitizeRscString(resellerId) : '';
+  const portalWithSerial = cleanResellerId
+    ? `${portalBase}/portal?reseller=${encodeURIComponent(cleanResellerId)}&sn=${serial}`
+    : `${portalBase}/portal?sn=${serial}`;
 
   if (deviceType === 'OpenWrt / CoovaChilli') {
     return `# ============================================================================
@@ -682,6 +686,7 @@ export function generateMikrotikScript(params: {
   plans: HotspotPlan[];
   portalOrigin: string;
   radiusSecret?: string;
+  resellerId?: string;
 }): string {
   return generateGatewayConfig(params);
 }
@@ -690,20 +695,24 @@ export function generateCaptiveLoginHtml(params: {
   portalUrl: string;
   businessName: string;
   deviceSerial?: string;
+  resellerId?: string;
 }): string {
-  const safeUrl = params.portalUrl.replace(/["'<>]/g, '');
+  const safeUrl = params.portalUrl.replace(/["'<>]/g, '').split('?')[0];
   const safeName = params.businessName.replace(/[<>&"]/g, '');
   const safeSn = sanitizeRscString(normalizeSerialNumber(params.deviceSerial || '')) || '$(identity)';
+  const safeReseller = params.resellerId ? sanitizeRscString(params.resellerId) : '';
+  const queryPrefix = safeReseller ? `reseller=${encodeURIComponent(safeReseller)}&sn=${safeSn}` : `sn=${safeSn}`;
   return `<!doctype html>
 <html lang="sw">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${safeName} — Inaunganisha...</title>
-  <meta http-equiv="refresh" content="0; url=${safeUrl}?sn=${safeSn}&mac=$(mac)&ip=$(ip)&link-login=$(link-login-only)&link-orig=$(link-orig-esc)" />
+  <meta http-equiv="refresh" content="0; url=${safeUrl}?${queryPrefix}&mac=$(mac)&ip=$(ip)&link-login=$(link-login-only)&link-orig=$(link-orig-esc)" />
 </head>
 <body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f8fafc;color:#0f172a;">
   <form name="redirect" action="${safeUrl}" method="get">
+    ${safeReseller ? `<input type="hidden" name="reseller" value="${safeReseller}" />` : ''}
     <input type="hidden" name="sn" value="${safeSn}" />
     <input type="hidden" name="mac" value="$(mac)" />
     <input type="hidden" name="ip" value="$(ip)" />
@@ -836,11 +845,14 @@ export function getVendorApGuide(
   vendor: ApVendor,
   ap: AccessPoint,
   router?: MikrotikRouter,
-  portalOrigin = 'https://bandolink.net'
+  portalOrigin = 'https://bandolink.net',
+  resellerId?: string
 ): string[] {
   const portalBase = portalOrigin.replace(/\/+$/, '') || 'https://bandolink.net';
   const apSerial = normalizeSerialNumber(ap.serialNumber || ap.id);
-  const externalPortalUrl = `${portalBase}/portal?sn=${apSerial}`;
+  const externalPortalUrl = resellerId
+    ? `${portalBase}/portal?reseller=${encodeURIComponent(resellerId)}&sn=${apSerial}`
+    : `${portalBase}/portal?sn=${apSerial}`;
 
   if (ap.portalMode === 'Standalone Captive Portal') {
     const standaloneBase = [

@@ -286,7 +286,8 @@ export interface OperatorProfile {
   phone: string;
   email: string;
   selectedTier: SubscriptionTier;
-  authMethod: 'google' | 'account' | 'device-link';
+  authMethod: 'owner' | 'google' | 'account' | 'device-link';
+  isPlatformOwner?: boolean;
   joinedAt: string;
   lastLoginAt: string;
   lastLogoutAt?: string;
@@ -391,5 +392,93 @@ export interface CustomerAccount {
   lastLoginAt: string;
   lastLogoutAt?: string;
   updatedAt: string;
+}
+
+export type ResellerRole = 'Reseller' | 'WiFi Operator' | 'Billing Operator';
+export type ResellerEffectiveStatus = 'Active' | 'Grace' | 'Expired' | 'Suspended';
+
+export interface ResellerMetrics {
+  totalRevenueTzs: number;
+  todayRevenueTzs: number;
+  paidOrdersCount: number;
+  connectedUsersCount: number;
+  activeVouchersCount: number;
+  usedVouchersCount: number;
+  routersCount: number;
+  accessPointsCount: number;
+  daysRemaining: number;
+  effectiveStatus: ResellerEffectiveStatus;
+  operational: boolean;
+}
+
+export interface ResellerAccount {
+  id: string;
+  fullName: string;
+  businessName: string;
+  role: ResellerRole;
+  phone: string;
+  email: string;
+  passwordHash?: string;
+  suspendedByOwner: boolean;
+  suspensionReason?: string;
+  subscription: OperatorSubscription;
+  invoices: SubscriptionInvoice[];
+  plans: HotspotPlan[];
+  routers: MikrotikRouter[];
+  accessPoints: AccessPoint[];
+  vouchers: Voucher[];
+  orders: PaymentOrder[];
+  sessions: HotspotSession[];
+  settings: PortalSettings;
+  metrics?: ResellerMetrics;
+  joinedAt: string;
+  lastLoginAt: string;
+  lastLogoutAt?: string;
+  updatedAt: string;
+}
+
+export interface OwnerResellerSummary {
+  id: string;
+  fullName: string;
+  businessName: string;
+  role: ResellerRole;
+  phone: string;
+  email: string;
+  suspendedByOwner: boolean;
+  suspensionReason?: string;
+  tier: SubscriptionTier;
+  monthlyFeeTzs: number;
+  subscriptionStatus: SubscriptionStatus;
+  effectiveStatus: ResellerEffectiveStatus;
+  currentPeriodEnd: string;
+  daysRemaining: number;
+  totalRevenueTzs: number;
+  todayRevenueTzs: number;
+  connectedUsersCount: number;
+  paidOrdersCount: number;
+  activeVouchersCount: number;
+  routersCount: number;
+  accessPointsCount: number;
+  routers: MikrotikRouter[];
+  accessPoints: AccessPoint[];
+  totalFeesPaidTzs: number;
+  joinedAt: string;
+  lastLoginAt: string;
+  lastLogoutAt?: string;
+}
+
+export interface PortalContextData {
+  scope: 'platform' | 'reseller';
+  resellerId?: string;
+  businessName: string;
+  wifiSsid: string;
+  supportPhone: string;
+  welcomeMessage: string;
+  captiveLoginUrl: string;
+  operational: boolean;
+  blockReason?: 'suspended' | 'subscription_expired';
+  plans: HotspotPlan[];
+  routers: MikrotikRouter[];
+  accessPoints: AccessPoint[];
 }
 

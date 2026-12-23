@@ -35,7 +35,13 @@ import {
   resolveCaptivePortalAccess,
   resolveSubscriptionStatus,
 } from '../lib/hotspotEngine';
-import type { HotspotPlan, HotspotSession, PaymentOrder, PaymentProvider } from '../lib/types';
+import type {
+  HotspotPlan,
+  HotspotSession,
+  PaymentOrder,
+  PaymentProvider,
+  PortalContextData,
+} from '../lib/types';
 import type { SmsPaymentInstructions } from '../lib/smsGatewayEngine';
 import { MIKROTIK_RACK_BG } from './XenfiShowcaseSections';
 import {
@@ -76,9 +82,64 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
   const copy = PORTAL_COPY[lang];
   const isSw = lang === 'sw';
 
+  const [portalContext, setPortalContext] = useState<PortalContextData | null>(null);
+
+  const urlQueryParams = useMemo(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return {
+        resellerId: (sp.get('reseller') || sp.get('resellerId') || '').trim(),
+        sn: (sp.get('sn') || sp.get('serial') || '').trim(),
+      };
+    } catch {
+      return { resellerId: '', sn: '' };
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPortalContext() {
+      if (!urlQueryParams.resellerId && !urlQueryParams.sn) return;
+      try {
+        const qs = new URLSearchParams();
+        if (urlQueryParams.resellerId) qs.set('reseller', urlQueryParams.resellerId);
+        if (urlQueryParams.sn) qs.set('sn', urlQueryParams.sn);
+        const res = await fetch(`/api/public/portal-context?${qs.toString()}`);
+        const data = await res.json();
+        if (!cancelled && res.ok && data?.context) {
+          setPortalContext(data.context as PortalContextData);
+        }
+      } catch {
+        // Ignore transient network errors and rely on store defaults
+      }
+    }
+    void loadPortalContext();
+    return () => {
+      cancelled = true;
+    };
+  }, [urlQueryParams.resellerId, urlQueryParams.sn]);
+
+  const effectivePlans = portalContext?.scope === 'reseller' ? portalContext.plans : plans;
+  const effectiveRouters = portalContext?.scope === 'reseller' ? portalContext.routers : routers;
+  const effectiveAps = portalContext?.scope === 'reseller' ? portalContext.accessPoints : accessPoints;
+  const effectiveSettings = useMemo(
+    () =>
+      portalContext?.scope === 'reseller'
+        ? {
+            ...settings,
+            businessName: portalContext.businessName,
+            wifiSsid: portalContext.wifiSsid,
+            supportPhone: portalContext.supportPhone,
+            welcomeMessage: portalContext.welcomeMessage,
+            captiveLoginUrl: portalContext.captiveLoginUrl,
+          }
+        : settings,
+    [portalContext, settings]
+  );
+
   const activePlans = useMemo(
-    () => plans.filter((p) => p.active && p.serviceType !== 'PPPoE'),
-    [plans]
+    () => effectivePlans.filter((p) => p.active && p.serviceType !== 'PPPoE'),
+    [effectivePlans]
   );
   const [tab, setTab] = useState<'buy' | 'voucher'>('buy');
   const [openTopbarPop, setOpenTopbarPop] = useState<string | null>(null);
@@ -126,28 +187,33 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
   const [quickLinkBusy, setQuickLinkBusy] = useState(false);
 
   const mikrotikParams = useMemo(
-    () => parseCaptivePortalParams(window.location.search, settings.captiveLoginUrl),
-    [settings.captiveLoginUrl]
+    () => parseCaptivePortalParams(window.location.search, effectiveSettings.captiveLoginUrl),
+    [effectiveSettings.captiveLoginUrl]
   );
 
   const recognizedDevice = useMemo(() => {
     if (!mikrotikParams.serial) return null;
-    return identifyDeviceBySerial(mikrotikParams.serial, routers, accessPoints);
-  }, [accessPoints, mikrotikParams.serial, routers]);
+    return identifyDeviceBySerial(mikrotikParams.serial, effectiveRouters, effectiveAps);
+  }, [effectiveAps, effectiveRouters, mikrotikParams.serial]);
 
-  const subscriptionExpired = Boolean(
-    subscription && resolveSubscriptionStatus(subscription) === 'Expired'
-  );
+  const subscriptionExpired =
+    portalContext?.scope === 'reseller'
+      ? !portalContext.operational
+      : Boolean(subscription && resolveSubscriptionStatus(subscription) === 'Expired');
 
   const portalAccess = useMemo(
     () =>
-      resolveCaptivePortalAccess({
-        hasUrlSerial: Boolean(mikrotikParams.serial),
-        routersCount: routers.length,
-        accessPointsCount: accessPoints.length,
-        subscriptionExpired,
-      }),
-    [accessPoints.length, mikrotikParams.serial, routers.length, subscriptionExpired]
+      portalContext?.scope === 'reseller'
+        ? portalContext.operational
+          ? { ready: true as const }
+          : { ready: false as const, reason: 'subscription_expired' as const }
+        : resolveCaptivePortalAccess({
+            hasUrlSerial: Boolean(mikrotikParams.serial),
+            routersCount: routers.length,
+            accessPointsCount: accessPoints.length,
+            subscriptionExpired,
+          }),
+    [accessPoints.length, mikrotikParams.serial, portalContext, routers.length, subscriptionExpired]
   );
 
   const quickNormalizedSerial = useMemo(() => normalizeSerialNumber(quickSerial), [quickSerial]);
@@ -431,6 +497,8 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
           planName: selectedPlan.name,
           amountTzs: selectedPlan.priceTzs,
           phone: normalized,
+          ...(portalContext?.resellerId ? { resellerId: portalContext.resellerId } : {}),
+          ...(resolvedClientInfo.deviceSerial ? { deviceSerial: resolvedClientInfo.deviceSerial } : {}),
         }),
       });
       const data = await res.json();
@@ -448,7 +516,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
         phone: normalized,
         provider,
         status: 'Pending',
-        ownerId: 'portal-client',
+        ownerId: portalContext?.resellerId || 'portal-client',
         createdAt: now,
         updatedAt: now,
       };
@@ -472,6 +540,33 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
     setVoucherError('');
     setVoucherBusy(true);
     try {
+      try {
+        const res = await fetch('/api/public/redeem-voucher', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            code: targetCode,
+            ...(portalContext?.resellerId ? { resellerId: portalContext.resellerId } : {}),
+            ...(resolvedClientInfo.deviceSerial ? { deviceSerial: resolvedClientInfo.deviceSerial } : {}),
+            ...(resolvedClientInfo.mac ? { clientMac: resolvedClientInfo.mac } : {}),
+            ...(resolvedClientInfo.ip ? { clientIp: resolvedClientInfo.ip } : {}),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setVoucherError(data?.message || copy.errors.voucherRejected);
+          return;
+        }
+        if (data?.scope === 'reseller' && data?.session) {
+          setWasAutoConnected(false);
+          setRouterHandoffDone(false);
+          setConnectedSession(data.session as HotspotSession);
+          return;
+        }
+      } catch {
+        // Fallback to local store check if network fails on platform-scoped portal
+      }
+
       const result = await redeemVoucher(targetCode, resolvedClientInfo);
       if (!result.ok || !result.session) {
         setVoucherError(result.message || copy.errors.voucherRejected);
@@ -546,7 +641,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
       <div className="mt-6 p-5 rounded-lg bg-[#101214] border border-white/[0.08] flex items-center justify-between">
         <div>
           <p className="text-xs text-[#A5B3BB]">{copy.remainingTime}</p>
-          <p className="mt-1 text-3xl font-bold font-mono tabular-nums text-emerald-400">
+          <p className="mt-1 text-3xl font-bold tabular-nums text-emerald-400">
             {remainingText || '--:--:--'}
           </p>
         </div>
@@ -637,35 +732,53 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
       </div>
     </section>
   ) : !portalAccess.ready && portalAccess.reason === 'subscription_expired' ? (
-    /* Active System Usage Paused Due to Expired Monthly System Fee */
+    /* Active System Usage Paused Due to Expired Monthly System Fee or Owner Suspension */
     <div className="max-w-2xl mx-auto p-6 md:p-8 rounded-2xl bg-[#23262B]/95 border border-red-400/40 space-y-5">
-      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-red-500/15 border border-red-400/40 text-red-200 text-xs font-mono">
+      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-red-500/15 border border-red-400/40 text-red-200 text-xs font-medium">
         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
         <span>
-          {isSw ? 'Ada ya Mwezi ya Kutumia Mfumo Imeisha' : 'Monthly System Usage Fee Expired'}
+          {portalContext?.blockReason === 'suspended'
+            ? isSw
+              ? 'Huduma Imesitishwa kwa Muda'
+              : 'Service Temporarily Suspended'
+            : isSw
+              ? 'Ada ya Mwezi ya Mfumo Imeisha'
+              : 'Monthly System Fee Expired'}
         </span>
       </div>
 
       <div>
         <h3 className="text-xl md:text-2xl font-bold tracking-tight text-[#F0F4F6]">
-          {isSw
-            ? 'Huduma ya Captive Portal Imesitishwa kwa Muda'
-            : 'Captive Portal Service Temporarily Paused'}
+          {portalContext?.blockReason === 'suspended'
+            ? isSw
+              ? `Mtandao wa ${effectiveSettings.businessName} Umesitishwa Kwa Muda`
+              : `${effectiveSettings.businessName} Is Temporarily Suspended`
+            : isSw
+              ? 'Huduma ya Captive Portal Imesitishwa kwa Muda'
+              : 'Captive Portal Service Temporarily Paused'}
         </h3>
         <p className="mt-2.5 text-sm text-smoke-300 leading-relaxed">
-          {isSw
-            ? 'Muda wa matumizi ya mfumo (Ada ya Mwezi) umekwisha. Mmiliki wa mtandao anaweza kuingia kwenye Dashibodi bure na kulipia ada ya mwezi ili kuwasha tena Captive Portal na mauzo ya Wi-Fi.'
-            : 'The monthly system usage period has ended. The network operator can sign into the Dashboard for free and renew the monthly fee to reactivate Captive Portal sales.'}
+          {portalContext?.blockReason === 'suspended'
+            ? isSw
+              ? 'Wasiliana na mtoa huduma wa Wi-Fi hii au Mmiliki wa Mfumo.'
+              : 'Please contact the Wi-Fi operator or Platform Owner.'
+            : isSw
+              ? 'Muda wa matumizi ya mfumo umekwisha. Mtoa huduma aingie kulipia ada ya mwezi kuwasha huduma.'
+              : 'The monthly system period has ended. The operator can sign in to renew.'}
         </p>
       </div>
 
       <div className="pt-2 flex flex-wrap gap-3">
         <button
           type="button"
-          onClick={() => onNavigate('/admin?tab=subscription')}
+          onClick={() => onNavigate('/ingia')}
           className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-xl transition-colors cursor-pointer"
         >
-          <span>{isSw ? 'Fungua Dashibodi & Lipia Ada ya Mwezi' : 'Open Dashboard & Pay Monthly Fee'}</span>
+          <span>
+            {isSw
+              ? 'Ingia Kwenye Akaunti'
+              : 'Operator Sign In'}
+          </span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
@@ -674,13 +787,13 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
     /* Mandatory Device Link Gate before Captive Portal Checkout is Activated */
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       <div className="lg:col-span-6 p-6 md:p-7 rounded-2xl bg-[#23262B]/95 border border-smoke-500/35 space-y-5">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-ace-500/20 border border-ace-400/40 text-ace-200 text-xs font-mono">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-ace-500/20 border border-ace-400/40 text-ace-200 text-xs font-medium">
           <Router className="w-3.5 h-3.5" aria-hidden="true" />
           <span>
             {isAuthenticated
               ? isSw
-                ? 'Umeshajiunga — Unganisha Device Kwanza'
-                : 'Account Joined — Link Device First'
+                ? 'Umeshajiunga — Unganisha Kifaa Kwanza'
+                : 'Account Ready — Link Device First'
               : isSw
                 ? 'Hakuna MikroTik / AP Iliyounganishwa Bado'
                 : 'No MikroTik / AP Linked Yet'}
@@ -691,20 +804,20 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
           <h3 className="text-xl md:text-2xl font-bold tracking-tight text-[#F0F4F6]">
             {isAuthenticated
               ? isSw
-                ? 'Unganisha Device Yako Ndipo Captive Portal Ifanye Kazi'
-                : 'Link Your Device Before Captive Portal Can Operate'
+                ? 'Unganisha Kifaa Chako Kwanza'
+                : 'Link Your Hardware First'
               : isSw
-                ? 'Jiunge Kwanza au Link MikroTik / Access Point Yako'
-                : 'Join First or Link Your MikroTik / Access Point'}
+                ? 'Unganisha MikroTik au Access Point Kuanza'
+                : 'Link Your MikroTik or Access Point to Start'}
           </h3>
           <p className="mt-2.5 text-sm text-smoke-300 leading-relaxed">
             {isAuthenticated
               ? isSw
-                ? `Akaunti ya ${operatorProfile?.businessName || 'biashara yako'} iko tayari. Baada ya kujiunga, lazima uunganishe MikroTik router au Access Point yako kwa Serial Number kwanza ndipo Captive Portal, malipo ya simu na mifumo mingine vifanye kazi.`
-                : `${operatorProfile?.businessName || 'Your account'} is ready. After joining, you must link your MikroTik router or Access Point by Serial Number first before Captive Portal sales and other options can work.`
+                ? `Akaunti ya ${operatorProfile?.businessName || 'biashara yako'} iko tayari. Weka Serial Number ya MikroTik au Access Point ili kuwasha Captive Portal.`
+                : `${operatorProfile?.businessName || 'Your account'} is ready. Link your MikroTik or Access Point by Serial Number to enable this Captive Portal.`
               : isSw
-                ? 'Mfumo wa Captive Portal haufanyi kazi hewani — lazima mmiliki ajiunge kwanza au aunganishe (link) MikroTik router au Access Point yake kwa Serial Number ndipo wateja waweze kununua bando na kuunganishwa na Wi-Fi kiotomatiki.'
-                : 'The Captive Portal requires real linked hardware — join with your account or link your MikroTik router / Access Point by Serial Number first so customers can buy Wi-Fi bundles and auto-connect.'}
+                ? 'Ingia au unganisha MikroTik au Access Point yako kwa Serial Number kwanza ndipo wateja wanunue bando hapa.'
+                : 'Sign in or link your MikroTik or Access Point by Serial Number first so Wi-Fi users can buy bundles here.'}
           </p>
         </div>
 
@@ -713,16 +826,16 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
             <CheckCircle2 className="w-4 h-4 text-ace-300 shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               {isSw
-                ? 'Utambuzi wa moja kwa moja wa MikroTik, Ubiquiti UniFi, TP-Link Omada, Ruijie, Cambium na AP yoyote kwa Serial Number.'
-                : 'Automatic recognition for MikroTik, Ubiquiti UniFi, TP-Link Omada, Ruijie, Cambium, and any Captive Portal AP by Serial Number.'}
+                ? 'Inatambua MikroTik, UniFi, Omada, Ruijie na Cambium kwa Serial Number.'
+                : 'Recognizes MikroTik, UniFi, Omada, Ruijie, and Cambium by Serial Number.'}
             </span>
           </li>
           <li className="flex items-start gap-2.5">
             <CheckCircle2 className="w-4 h-4 text-ace-300 shrink-0 mt-0.5" aria-hidden="true" />
             <span>
               {isSw
-                ? 'Ukishaunganisha kifaa, Captive Portal hii na chaguo zingine zote za mfumo zinafunguka na kufanya kazi mara moja.'
-                : 'Once linked, this Captive Portal and all other system modules unlock and operate immediately.'}
+                ? 'Ukishaunganisha kifaa, Captive Portal hii inawaka papo hapo.'
+                : 'Once linked, this Captive Portal activates immediately.'}
             </span>
           </li>
         </ul>
@@ -730,7 +843,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
         <div className="pt-2 flex flex-wrap gap-3">
           <button
             type="button"
-            onClick={() => onNavigate('/admin')}
+            onClick={() => onNavigate('/ingia')}
             className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-xl transition-colors cursor-pointer"
           >
             {isAuthenticated ? (
@@ -739,13 +852,9 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
               <UserPlus className="w-4 h-4" aria-hidden="true" />
             )}
             <span>
-              {isAuthenticated
-                ? isSw
-                  ? 'Unganisha Device Kwenye Dashibodi'
-                  : 'Link Device in Dashboard'
-                : isSw
-                  ? 'Jiunge & Fungua Akaunti'
-                  : 'Join & Create Account'}
+              {isSw
+                ? 'Ingia au Jisajili'
+                : 'Sign In or Register'}
             </span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -754,7 +863,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
 
       {/* Inline Quick Link by Serial Number */}
       <div className="lg:col-span-6 p-6 md:p-7 rounded-2xl bg-[#1F272E]/95 border border-ace-400/40">
-        <p className="text-xs font-mono text-ace-300 mb-1">
+        <p className="text-xs font-medium text-ace-300 mb-1">
           {isSw ? 'Unganisha Kifaa Moja kwa Moja' : 'Direct Hardware Link'}
         </p>
         <h3 className="text-lg font-bold text-[#F0F4F6]">
@@ -870,17 +979,17 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
       <div className="lg:col-span-7 space-y-6">
         {!embedded ? (
           <div>
-            <p className="text-xs font-medium text-emerald-400 font-mono mb-1.5">
-              {copy.portalKicker} · {settings.wifiSsid}
+            <p className="text-xs font-medium text-emerald-400 mb-1.5">
+              {copy.portalKicker} · {effectiveSettings.wifiSsid}
             </p>
             <h1
               className="text-2xl md:text-3xl font-bold tracking-tight text-[#EBF0EE]"
               style={{ textWrap: 'balance' }}
             >
-              {copy.connectTitlePrefix} {settings.businessName}
+              {copy.connectTitlePrefix} {effectiveSettings.businessName}
             </h1>
             <p className="mt-2 text-sm text-[#A7B3AE] leading-relaxed">
-              {settings.welcomeMessage}
+              {effectiveSettings.welcomeMessage}
             </p>
           </div>
         ) : null}
@@ -919,7 +1028,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-sm font-semibold text-[#F0F4F6]">{plan.name}</span>
-                        <span className="text-sm font-bold font-mono tabular-nums text-ace-200 whitespace-nowrap">
+                        <span className="text-sm font-bold tabular-nums text-ace-200 whitespace-nowrap">
                           {formatTzs(plan.priceTzs)}
                         </span>
                       </div>
@@ -938,15 +1047,15 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                   <PhoneCall className="w-5 h-5 text-ace-300 shrink-0" aria-hidden="true" />
                   <div>
                     <p className="font-semibold text-[#F0F4F6]">{copy.needHelpTitle}</p>
-                    <p className="text-xs text-smoke-300">
+                    <p className="text-xs text-smoke-300 tabular-nums">
                       {copy.needHelpDescPrefix}{' '}
-                      <span className="font-mono text-[#F0F4F6]">{settings.supportPhone}</span>
+                      <span className="font-medium text-[#F0F4F6]">{effectiveSettings.supportPhone}</span>
                     </p>
                   </div>
                 </div>
-                <span className="text-xs text-smoke-400 font-mono">
+                <span className="text-xs text-smoke-400">
                   {gatewayHealth.smsGatewayEnabled
-                    ? 'SMS Auto-Gateway (Live)'
+                    ? 'SMS Auto-Gateway'
                     : gatewayHealth.selcomConfigured
                       ? copy.liveMode
                       : copy.sandboxMode}
@@ -954,7 +1063,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
               </div>
             </div>
 
-            {/* Right Column: Payment / Voucher Card */}
+            {/* Right Column: Payment (Automatic without Voucher) / Normal Voucher Card */}
             <div className="lg:col-span-5 bg-[#1F272E]/95 backdrop-blur-md border border-ace-400/35 rounded-xl p-6">
               <div
                 role="tablist"
@@ -966,28 +1075,28 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                   type="button"
                   aria-selected={tab === 'buy'}
                   onClick={() => setTab('buy')}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                     tab === 'buy'
                       ? 'bg-emerald-400 text-slate-950'
                       : 'text-[#9AA6A1] hover:text-[#EBF0EE]'
                   }`}
                 >
-                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{copy.tabMobileMoney}</span>
+                  <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isSw ? 'Automatic (Bila Vocha)' : 'Auto-Connect (No Voucher)'}</span>
                 </button>
                 <button
                   role="tab"
                   type="button"
                   aria-selected={tab === 'voucher'}
                   onClick={() => setTab('voucher')}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                     tab === 'voucher'
                       ? 'bg-emerald-400 text-slate-950'
                       : 'text-[#9AA6A1] hover:text-[#EBF0EE]'
                   }`}
                 >
-                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{copy.tabVoucher}</span>
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isSw ? 'Ingiza Vocha (Kawaida)' : 'Enter Voucher'}</span>
                 </button>
               </div>
 
@@ -1098,7 +1207,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                       </div>
                       <div className="flex items-center justify-between text-xs text-[#8E9B96]">
                         <span>{copy.amountLabel}</span>
-                        <span className="font-mono font-semibold text-[#EBF0EE]">
+                        <span className="font-semibold tabular-nums text-[#EBF0EE]">
                           {formatTzs(activeOrder.order.amountTzs)}
                         </span>
                       </div>
@@ -1106,7 +1215,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                         <span>
                           {copy.phoneProviderPrefix} ({activeOrder.order.provider})
                         </span>
-                        <span className="font-mono text-[#EBF0EE]">{activeOrder.order.phone}</span>
+                        <span className="tabular-nums text-[#EBF0EE]">{activeOrder.order.phone}</span>
                       </div>
                       <div className="flex items-center justify-between text-xs text-[#8E9B96] pt-2 border-t border-white/[0.08]">
                         <span>{copy.paymentStatus}</span>
@@ -1154,7 +1263,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                           <p className="text-xs text-[#8E9B96]">{copy.selectedPackage}</p>
                           <p className="text-sm font-semibold text-[#EBF0EE]">{selectedPlan.name}</p>
                         </div>
-                        <span className="text-base font-bold font-mono tabular-nums text-emerald-400">
+                        <span className="text-base font-bold tabular-nums text-emerald-400">
                           {formatTzs(selectedPlan.priceTzs)}
                         </span>
                       </div>
@@ -1170,7 +1279,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                         value={phone}
                         onChange={(e) => handlePhoneChange(e.target.value)}
                         placeholder="0754 123 456"
-                        className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#101214] text-[#EBF0EE] placeholder:text-[#6E7A75] border border-white/15 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/25 focus:border-emerald-400"
+                        className="w-full px-3.5 py-2.5 text-sm tabular-nums bg-[#101214] text-[#EBF0EE] placeholder:text-[#6E7A75] border border-white/15 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400/25 focus:border-emerald-400"
                       />
                     </div>
 
@@ -1320,7 +1429,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                 }`}
               >
                 <ArrowLeft className="w-4 h-4 text-ace-300" aria-hidden="true" />
-                <span>{settings.businessName}</span>
+                <span>{effectiveSettings.businessName}</span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-smoke-300 transition-transform ${open ? 'rotate-180' : ''}`}
                   aria-hidden="true"
@@ -1329,7 +1438,7 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
             )}
           >
             <PopoverHeader>
-              <PopoverTitle>{settings.businessName}</PopoverTitle>
+              <PopoverTitle>{effectiveSettings.businessName}</PopoverTitle>
               <PopoverDescription>
                 {isSw ? 'Chagua ukurasa wa mfumo.' : 'Navigate across the platform.'}
               </PopoverDescription>
@@ -1349,14 +1458,6 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
                 onClick={() => {
                   setOpenTopbarPop(null);
                   onNavigate('/app');
-                }}
-              />
-              <PopoverItem
-                icon={<Router className="w-3.5 h-3.5" aria-hidden="true" />}
-                title={copy.adminDashboardBtn}
-                onClick={() => {
-                  setOpenTopbarPop(null);
-                  onNavigate('/admin');
                 }}
               />
             </div>
@@ -1479,56 +1580,14 @@ export function CaptivePortal({ initialPlanId, onNavigate, embedded = false }: C
               </div>
             </Popover>
 
-            <Popover
-              open={openTopbarPop === 'admin'}
-              onOpenChange={(next) => setTopbarPopOpen('admin', next)}
-              align="end"
-              surface="dark"
-              widthClassName="w-[270px]"
-              ariaLabel={copy.adminDashboardBtn}
-              trigger={({ open, toggle }) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-haspopup="dialog"
-                  aria-expanded={open}
-                  className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#12181D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    open ? 'bg-ace-200' : 'bg-ace-300 hover:bg-ace-200'
-                  }`}
-                >
-                  <span>{copy.adminDashboardBtn}</span>
-                  <ChevronDown
-                    className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`}
-                    aria-hidden="true"
-                  />
-                </button>
-              )}
+            <button
+              type="button"
+              onClick={() => onNavigate('/')}
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <PopoverHeader>
-                <PopoverTitle>{copy.adminDashboardBtn}</PopoverTitle>
-                <PopoverDescription>
-                  {isSw ? 'Simamia MikroTik, vocha na mauzo.' : 'Manage MikroTik, vouchers & sales.'}
-                </PopoverDescription>
-              </PopoverHeader>
-              <div className="p-2 space-y-1">
-                <PopoverItem
-                  icon={<Router className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={copy.adminDashboardBtn}
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/admin');
-                  }}
-                />
-                <PopoverItem
-                  icon={<ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={isSw ? 'Rudi Tovuti Kuu' : 'Back to Website'}
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/');
-                  }}
-                />
-              </div>
-            </Popover>
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isSw ? 'Tovuti Kuu' : 'Website'}</span>
+            </button>
           </div>
         </div>
       </header>

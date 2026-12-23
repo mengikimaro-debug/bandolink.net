@@ -7,7 +7,6 @@ import {
   Loader2,
   LogIn,
   Phone,
-  Router,
   ShieldCheck,
   Smartphone,
   UserPlus,
@@ -156,14 +155,6 @@ export function CustomerAuthView({
                 onClick={() => {
                   setOpenTopbarPop(null);
                   onNavigate('/portal');
-                }}
-              />
-              <PopoverItem
-                icon={<Router className="w-3.5 h-3.5" aria-hidden="true" />}
-                title={isSw ? 'Dashibodi ya Msimamizi' : 'Admin Dashboard'}
-                onClick={() => {
-                  setOpenTopbarPop(null);
-                  onNavigate('/admin');
                 }}
               />
             </div>

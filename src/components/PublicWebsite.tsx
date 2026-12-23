@@ -22,16 +22,13 @@ import {
 import { useHotspotStore } from '../context/HotspotStoreContext';
 import { LanguageToggle, useLanguage } from '../context/LanguageContext';
 import { PUBLIC_COPY } from '../lib/i18n';
-import { formatTzs } from '../lib/hotspotEngine';
 import {
   ACCESS_POINTS_BG,
   KineticHeadlineCTA,
-  NightShiftTimeline,
   PerspectiveHardwareShowcase,
   VendorMarquee,
   XenfiHeroBackground,
 } from './XenfiShowcaseSections';
-import { CaptivePortal } from './CaptivePortal';
 import {
   Button,
   Popover,
@@ -51,9 +48,6 @@ type LegalModalType = 'terms' | 'privacy' | null;
 
 export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
   const {
-    isAuthenticated,
-    hasLinkedDevice,
-    plans,
     routers,
     accessPoints,
     pppoeSubscribers,
@@ -62,21 +56,8 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
   } = useHotspotStore();
   const { lang } = useLanguage();
   const copy = PUBLIC_COPY[lang];
-  const isSystemReady = isAuthenticated && hasLinkedDevice;
-  const adminCtaLabel = isSystemReady
-    ? copy.nav.dashboard
-    : isAuthenticated && !hasLinkedDevice
-      ? lang === 'en'
-        ? 'Link Your Device'
-        : 'Unganisha Device Yako'
-      : lang === 'en'
-        ? 'Join / Link Device'
-        : 'Jiunge / Link Kifaa';
-
-  const activePlans = plans.filter((p) => p.active && p.serviceType !== 'PPPoE');
 
   const [openTopbarPop, setOpenTopbarPop] = useState<string | null>(null);
-  const [selectedBundleId, setSelectedBundleId] = useState<string | undefined>(activePlans[0]?.id);
   const [openFaqId, setOpenFaqId] = useState<string>(copy.faqSection.items[0].id);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [legalModal, setLegalModal] = useState<LegalModalType>(null);
@@ -88,17 +69,6 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
   function scrollToSection(sectionId: string) {
     setOpenTopbarPop(null);
     const target = document.getElementById(sectionId);
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }
-
-  function scrollToBuyBundle(planId?: string) {
-    setOpenTopbarPop(null);
-    if (planId) {
-      setSelectedBundleId(planId);
-    }
-    const target = document.getElementById('vifurushi');
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -239,73 +209,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
               </div>
             </Popover>
 
-            {/* 2. Plans / Vifurushi ReUI Pop View */}
-            <Popover
-              open={openTopbarPop === 'plans'}
-              onOpenChange={(next) => setTopbarPopOpen('plans', next)}
-              align="center"
-              surface="dark"
-              widthClassName="w-[360px]"
-              ariaLabel={copy.nav.plans}
-              trigger={({ open, toggle }) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-haspopup="dialog"
-                  aria-expanded={open}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    open
-                      ? 'bg-[#232D36] text-[#F0F4F6]'
-                      : 'text-smoke-300 hover:text-[#F0F4F6] hover:bg-[#222A32]/70'
-                  }`}
-                >
-                  <span>{copy.nav.plans}</span>
-                  <ChevronDown className={`w-3.5 h-3.5 opacity-75 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </button>
-              )}
-            >
-              <PopoverHeader>
-                <PopoverTitle>{lang === 'en' ? 'Live Wi-Fi Hotspot Bundles' : 'Vifurushi vya Wi-Fi Vilivyo Hewani'}</PopoverTitle>
-                <PopoverDescription>
-                  {lang === 'en'
-                    ? 'Select a bundle to jump straight to Mobile Money checkout.'
-                    : 'Chagua kifurushi kwenda moja kwa moja kwenye malipo ya simu.'}
-                </PopoverDescription>
-              </PopoverHeader>
-              <div className="p-2 space-y-1 max-h-64 overflow-y-auto">
-                {activePlans.slice(0, 5).map((plan) => (
-                  <PopoverItem
-                    key={plan.id}
-                    icon={<Wifi className="w-3.5 h-3.5" aria-hidden="true" />}
-                    title={plan.name}
-                    description={`${plan.durationLabel} · ${plan.speedLimit} · ${plan.maxDevices} ${lang === 'en' ? 'device(s)' : 'kifaa'}`}
-                    trailing={
-                      <span className="font-mono text-xs font-bold text-ace-200 tabular-nums">
-                        {formatTzs(plan.priceTzs)}
-                      </span>
-                    }
-                    onClick={() => scrollToBuyBundle(plan.id)}
-                  />
-                ))}
-              </div>
-              <PopoverFooter>
-                <Button size="sm" variant="ghost" onClick={() => scrollToBuyBundle()}>
-                  {lang === 'en' ? 'All Bundles' : 'Vifurushi Vyote'}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/portal');
-                  }}
-                >
-                  {copy.nav.openPortal}
-                </Button>
-              </PopoverFooter>
-            </Popover>
-
-            {/* 3. Pricing / Bei ReUI Pop View */}
+            {/* 2. Pricing / Bei ReUI Pop View */}
             <Popover
               open={openTopbarPop === 'pricing'}
               onOpenChange={(next) => setTopbarPopOpen('pricing', next)}
@@ -331,53 +235,53 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
               )}
             >
               <PopoverHeader>
-                <PopoverTitle>{lang === 'en' ? 'Monthly System Subscription' : 'Ada ya Mwezi ya Kutumia Mfumo'}</PopoverTitle>
+                <PopoverTitle>{lang === 'en' ? 'Monthly System Fee' : 'Ada ya Mwezi ya Mfumo'}</PopoverTitle>
                 <PopoverDescription>
                   {lang === 'en'
-                    ? 'Account login is always free. Monthly fees power live hotspot operations.'
-                    : 'Kuingia kwenye akaunti ni bure. Ada inatumika kwa uendeshaji wa mfumo.'}
+                    ? 'Sign in free. Monthly plans power live Wi-Fi & billing operations.'
+                    : 'Kuingia ni bure. Ada ya mwezi inaendesha mfumo wako wa Wi-Fi na bill.'}
                 </PopoverDescription>
               </PopoverHeader>
               <div className="p-2 space-y-1">
                 <PopoverItem
                   icon={<Users className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title="Standard Plan"
-                  description={lang === 'en' ? 'Up to 3 Routers / APs · Mobile Money & Vouchers' : 'Hadi Routers / APs 3 · M-Pesa, Mixx & Vocha'}
-                  trailing={<span className="font-mono text-xs font-bold text-ace-200">TZS 45k/mo</span>}
+                  title="Standard"
+                  description={lang === 'en' ? '1 MikroTik Router + Unlimited APs' : 'Router 1 ya MikroTik + APs bila kikomo'}
+                  trailing={<span className="text-xs font-bold text-ace-200 tabular-nums">TZS 15k/mo</span>}
                   onClick={() => {
                     setOpenTopbarPop(null);
-                    onNavigate('/admin?tier=Standard');
+                    onNavigate('/jisajili?tier=Standard');
                   }}
                 />
                 <PopoverItem
                   icon={<Globe className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title="Pro ISP Plan"
-                  description={lang === 'en' ? 'Unlimited sites · PPPoE, WireGuard & Resellers' : 'Matawi bila kikomo · PPPoE, WireGuard & Wakala'}
-                  trailing={<span className="font-mono text-xs font-bold text-emerald-300">TZS 95k/mo</span>}
+                  title="Pro ISP"
+                  description={lang === 'en' ? 'Multi-Router, PPPoE & WireGuard' : 'Routers nyingi, PPPoE & WireGuard'}
+                  trailing={<span className="text-xs font-bold text-emerald-300 tabular-nums">TZS 30k/mo</span>}
                   onClick={() => {
                     setOpenTopbarPop(null);
-                    onNavigate('/admin?tier=Pro');
+                    onNavigate('/jisajili?tier=Pro');
                   }}
                 />
               </div>
               <PopoverFooter>
                 <Button size="sm" variant="ghost" onClick={() => scrollToSection('bei-mfumo')}>
-                  {lang === 'en' ? 'Compare Plans' : 'Linganisha Vifurushi'}
+                  {lang === 'en' ? 'Compare Plans' : 'Linganisha'}
                 </Button>
                 <Button
                   size="sm"
                   variant="primary"
                   onClick={() => {
                     setOpenTopbarPop(null);
-                    onNavigate('/admin');
+                    onNavigate('/jisajili');
                   }}
                 >
-                  {lang === 'en' ? 'Start Free Login' : 'Anza Bure'}
+                  {lang === 'en' ? 'Register' : 'Jisajili'}
                 </Button>
               </PopoverFooter>
             </Popover>
 
-            {/* 4. FAQ / Maswali ReUI Pop View */}
+            {/* 3. FAQ / Maswali ReUI Pop View */}
             <Popover
               open={openTopbarPop === 'faq'}
               onOpenChange={(next) => setTopbarPopOpen('faq', next)}
@@ -406,7 +310,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                 <PopoverTitle>{copy.nav.faq}</PopoverTitle>
                 <PopoverDescription>
                   {lang === 'en'
-                    ? 'Quick answers & direct BandoLink.net support desk.'
+                    ? 'Quick answers & BandoLink.net support.'
                     : 'Majibu ya haraka na msaada wa moja kwa moja.'}
                 </PopoverDescription>
               </PopoverHeader>
@@ -441,146 +345,27 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* 5. Customer App ReUI Pop View */}
-            <Popover
-              open={openTopbarPop === 'customer-app'}
-              onOpenChange={(next) => setTopbarPopOpen('customer-app', next)}
-              align="end"
-              surface="dark"
-              widthClassName="w-[320px]"
-              ariaLabel={lang === 'en' ? 'Customer App Options' : 'Chaguo za App ya Mteja'}
-              className="hidden sm:inline-flex"
-              trigger={({ open, toggle }) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-haspopup="dialog"
-                  aria-expanded={open}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-[#F0F4F6] border rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    open
-                      ? 'bg-[#2B353F] border-ace-300'
-                      : 'bg-[#222A32] hover:bg-[#2B353F] border-ace-400/35'
-                  }`}
-                >
-                  <Smartphone className="w-4 h-4 text-ace-300 shrink-0" aria-hidden="true" />
-                  <span>{lang === 'en' ? 'Customer App' : 'App ya Mteja'}</span>
-                  <ChevronDown className={`w-3.5 h-3.5 text-smoke-300 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </button>
-              )}
-            >
-              <PopoverHeader>
-                <PopoverTitle>{lang === 'en' ? 'BandoLink Customer App (PWA)' : 'App ya Mteja ya BandoLink (PWA)'}</PopoverTitle>
-                <PopoverDescription>
-                  {lang === 'en'
-                    ? 'Installable app for Wi-Fi users to buy bundles, track countdown & view receipts.'
-                    : 'App ya mteja ya kununua bando, kufuatilia muda uliobaki na risiti.'}
-                </PopoverDescription>
-              </PopoverHeader>
-              <div className="p-2 space-y-1">
-                <PopoverItem
-                  icon={<Smartphone className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={lang === 'en' ? 'Open Customer App' : 'Fungua App ya Mteja'}
-                  description={lang === 'en' ? 'Sign in with Phone + PIN to manage bundles.' : 'Ingia kwa Namba ya Simu + PIN kusimamia bando.'}
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/app');
-                  }}
-                />
-                <PopoverItem
-                  icon={<Wifi className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={lang === 'en' ? 'Try Live Customer Demo' : 'Jaribu Demo ya App ya Mteja'}
-                  description={lang === 'en' ? 'Instant preview with active bundle & receipt ledger.' : 'Tazama mfano wenye bando hai na jedwali la risiti.'}
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/app?autostart=1');
-                  }}
-                />
-                <PopoverItem
-                  icon={<Globe className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={copy.nav.openPortal}
-                  description={lang === 'en' ? 'Quick Captive Portal voucher & USSD checkout.' : 'Ukurasa wa Captive Portal kwa vocha na USSD.'}
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/portal');
-                  }}
-                />
-              </div>
-            </Popover>
+            <div className="hidden sm:block">
+              <LanguageToggle variant="dark" />
+            </div>
 
-            {/* 6. Operator / Admin ReUI Pop View */}
-            <Popover
-              open={openTopbarPop === 'admin-entry'}
-              onOpenChange={(next) => setTopbarPopOpen('admin-entry', next)}
-              align="end"
-              surface="dark"
-              widthClassName="w-[310px]"
-              ariaLabel={adminCtaLabel}
-              trigger={({ open, toggle }) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-haspopup="dialog"
-                  aria-expanded={open}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-[#12181D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    open ? 'bg-ace-200 ring-2 ring-ace-300/50' : 'bg-ace-300 hover:bg-ace-200'
-                  }`}
-                >
-                  <span>{adminCtaLabel}</span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </button>
-              )}
+            <button
+              type="button"
+              onClick={() => onNavigate('/ingia')}
+              className="hidden sm:inline-flex items-center px-3.5 py-2 text-sm font-semibold text-[#F0F4F6] bg-[#222A32] hover:bg-[#2B353F] border border-smoke-500/40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <PopoverHeader>
-                <PopoverTitle>
-                  {lang === 'en' ? 'Operator Control Workspace' : 'Kituo cha Msimamizi (Operator)'}
-                </PopoverTitle>
-                <PopoverDescription>
-                  {isSystemReady
-                    ? lang === 'en'
-                      ? `${routers.length + accessPoints.length} linked device(s) active.`
-                      : `Vifaa ${routers.length + accessPoints.length} vimeunganishwa na mfumo.`
-                    : lang === 'en'
-                      ? 'Free operator login — link your MikroTik or AP to unlock tools.'
-                      : 'Login ni bure — unganisha MikroTik au AP yako kufungua mfumo.'}
-                </PopoverDescription>
-              </PopoverHeader>
-              <div className="p-2 space-y-1">
-                <PopoverItem
-                  icon={<Router className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={adminCtaLabel}
-                  description={
-                    isSystemReady
-                      ? lang === 'en'
-                        ? 'Open dashboard, vouchers, PPPoE & revenue.'
-                        : 'Fungua dashibodi, vocha, PPPoE na mauzo.'
-                      : lang === 'en'
-                        ? 'Create an account or link hardware step-by-step.'
-                        : 'Fungua akaunti au unganisha kifaa kwa hatua.'
-                  }
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/admin');
-                  }}
-                />
-                <PopoverItem
-                  icon={<Smartphone className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={lang === 'en' ? 'Customer Account App' : 'App ya Akaunti ya Mteja'}
-                  description={lang === 'en' ? 'Open dedicated PWA portal for Wi-Fi users.' : 'Fungua App ya Mteja kwa wanunuzi wa Wi-Fi.'}
-                  onClick={() => {
-                    setOpenTopbarPop(null);
-                    onNavigate('/app');
-                  }}
-                />
-              </div>
-              <PopoverFooter>
-                <span className="text-[11px] text-smoke-300">
-                  {lang === 'en' ? 'Language' : 'Lugha'}
-                </span>
-                <LanguageToggle variant="dark" />
-              </PopoverFooter>
-            </Popover>
+              {lang === 'en' ? 'Sign In' : 'Ingia'}
+            </button>
 
-            {/* 7. Mobile Menu — ReUI Pop View */}
+            <button
+              type="button"
+              onClick={() => onNavigate('/jisajili')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {lang === 'en' ? 'Register' : 'Jisajili'}
+            </button>
+
+            {/* Mobile Menu — ReUI Pop View */}
             <Popover
               open={openTopbarPop === 'mobile-menu'}
               onOpenChange={(next) => setTopbarPopOpen('mobile-menu', next)}
@@ -603,7 +388,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
               )}
             >
               <PopoverHeader className="flex items-center justify-between gap-2">
-                <PopoverTitle>{lang === 'en' ? 'Navigation Menu' : 'Menyu ya Mfumo'}</PopoverTitle>
+                <PopoverTitle>{lang === 'en' ? 'Menu' : 'Menyu'}</PopoverTitle>
                 <LanguageToggle variant="dark" />
               </PopoverHeader>
               <div className="p-2 space-y-1">
@@ -611,11 +396,6 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                   icon={<Terminal className="w-3.5 h-3.5" aria-hidden="true" />}
                   title={copy.nav.howItWorks}
                   onClick={() => scrollToSection('hatua')}
-                />
-                <PopoverItem
-                  icon={<Wifi className="w-3.5 h-3.5" aria-hidden="true" />}
-                  title={copy.nav.plans}
-                  onClick={() => scrollToSection('vifurushi')}
                 />
                 <PopoverItem
                   icon={<Router className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -640,19 +420,21 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                   className="w-full"
                   onClick={() => {
                     setOpenTopbarPop(null);
-                    onNavigate('/app');
+                    onNavigate('/ingia');
                   }}
                 >
-                  <Smartphone className="w-3.5 h-3.5 text-ace-300" aria-hidden="true" />
-                  <span>{lang === 'en' ? 'Open Customer App' : 'Fungua App ya Mteja'}</span>
+                  {lang === 'en' ? 'Sign In' : 'Ingia'}
                 </Button>
                 <Button
                   size="sm"
-                  variant="success"
+                  variant="primary"
                   className="w-full"
-                  onClick={() => scrollToBuyBundle()}
+                  onClick={() => {
+                    setOpenTopbarPop(null);
+                    onNavigate('/jisajili');
+                  }}
                 >
-                  {copy.nav.openPortal}
+                  {lang === 'en' ? 'Register' : 'Jisajili'}
                 </Button>
               </PopoverFooter>
             </Popover>
@@ -661,15 +443,15 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
       </header>
 
       <main id="top" className="flex-1">
-        {/* XenFi-Framed Hero Section with Blended MikroTik Rack Background & Ace Smoke / Smoke Grey Layers */}
+        {/* Hero Section */}
         <section className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-5 pb-8">
           <div className="relative rounded-2xl overflow-hidden border border-ace-400/25 px-6 sm:px-10 pt-8 pb-10 lg:pt-12 lg:pb-14">
             <XenfiHeroBackground />
 
             <div className="relative z-10">
-              {/* Top Utility Row inside Hero: Domain Kicker + Bilingual SW/EN Switcher */}
+              {/* Top Utility Row inside Hero */}
               <div className="flex flex-wrap items-center justify-between gap-4 pb-8 border-b border-smoke-500/25">
-                <p className="text-xs font-medium text-ace-200 font-mono">
+                <p className="text-xs font-medium text-ace-200">
                   {copy.hero.kicker}
                 </p>
                 <LanguageToggle variant="dark" />
@@ -679,18 +461,18 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
               <div className="mt-9 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
                 <div className="lg:col-span-6 flex flex-col justify-center">
                   <h1
-                    className="font-bold tracking-tight text-[#F0F4F6] leading-[1.07]"
-                    style={{ fontSize: 'clamp(2.2rem, 4vw, 3.45rem)', textWrap: 'balance' }}
+                    className="font-bold tracking-tight text-[#F0F4F6] leading-[1.1]"
+                    style={{ fontSize: 'clamp(2.1rem, 4vw, 3.35rem)', textWrap: 'balance' }}
                   >
                     {copy.hero.headline}
                   </h1>
-                  <p className="mt-5 text-base sm:text-[17px] text-[#DCE4EA] leading-[1.65] max-w-[56ch]">
+                  <p className="mt-5 text-base sm:text-[17px] text-[#DCE4EA] leading-[1.6] max-w-[54ch]">
                     {copy.hero.subheadline}
                   </p>
-                  <div className="mt-8 flex flex-wrap items-center gap-4">
+                  <div className="mt-8 flex flex-wrap items-center gap-3.5">
                     <button
                       type="button"
-                      onClick={() => onNavigate('/admin')}
+                      onClick={() => onNavigate('/jisajili')}
                       className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <span>{copy.hero.primaryCta}</span>
@@ -698,36 +480,28 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => onNavigate('/app')}
+                      onClick={() => onNavigate('/ingia')}
                       className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#F0F4F6] bg-smoke-800/85 border border-ace-400/40 hover:bg-smoke-700/90 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Smartphone className="w-4 h-4 text-ace-300" aria-hidden="true" />
-                      <span>{lang === 'en' ? 'Customer App' : 'App ya Mteja'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => scrollToBuyBundle()}
-                      className="inline-flex items-center gap-2 px-4 py-3 text-sm font-medium text-[#DCE4EA] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <span>{copy.hero.secondaryCta}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Live Interactive Network & Billing Console Preview */}
+                {/* Hardware & Billing Console Summary */}
                 <div className="lg:col-span-6">
                   <div className="h-full rounded-xl border border-ace-400/35 bg-[#1C232A]/94 backdrop-blur-md overflow-hidden flex flex-col justify-between shadow-2xl shadow-black/45">
                     <div className="px-5 py-3.5 bg-[#24282D] text-[#E4ECF1] flex items-center justify-between gap-4 border-b border-smoke-500/30">
-                      <div className="flex items-center gap-2 text-xs font-mono min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-medium min-w-0">
                         <Router className="w-4 h-4 text-ace-300 shrink-0" aria-hidden="true" />
-                        <span className="truncate">bandolink.net · {settings.wifiSsid}</span>
+                        <span className="truncate">{brandName}</span>
                       </div>
-                      <span className="text-[11px] font-mono text-smoke-300 shrink-0">
-                        RADIUS {settings.radiusAuthPort}/{settings.radiusAcctPort}
+                      <span className="text-xs text-smoke-300 shrink-0">
+                        {lang === 'en' ? 'Serial Number Setup' : 'Setup kwa Serial Number'}
                       </span>
                     </div>
 
-                    <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
+                    <div className="p-5 space-y-5 flex-1 flex flex-col justify-between">
                       <div>
                         <p className="text-xs font-medium text-smoke-300 mb-2.5">
                           {copy.hero.consoleGridTitle}
@@ -735,12 +509,12 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                           <div className="p-3 rounded-lg bg-[#232D36]/85 border border-ace-400/25">
                             <p className="text-smoke-300">{copy.hero.gatewaysLabel}</p>
-                            <p className={`mt-1 font-mono font-semibold tabular-nums ${routers.length > 0 ? 'text-ace-200' : 'text-amber-300'}`}>
+                            <p className="mt-1 font-semibold text-ace-200 tabular-nums">
                               {routers.length > 0
                                 ? `${routers.length} Gateways`
                                 : lang === 'en'
-                                  ? 'Not linked'
-                                  : 'Haijalinkiwa'}
+                                  ? 'RouterOS v6/v7'
+                                  : 'RouterOS v6/v7'}
                             </p>
                             <p className="mt-0.5 text-xs text-[#9EAAB2] truncate">
                               {copy.hero.gatewaysSub}
@@ -748,12 +522,10 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                           </div>
                           <div className="p-3 rounded-lg bg-[#232D36]/85 border border-ace-400/25">
                             <p className="text-smoke-300">{copy.hero.apsLabel}</p>
-                            <p className={`mt-1 font-mono font-semibold tabular-nums ${accessPoints.length > 0 ? 'text-ace-200' : 'text-amber-300'}`}>
+                            <p className="mt-1 font-semibold text-ace-200 tabular-nums">
                               {accessPoints.length > 0
                                 ? `${accessPoints.length} APs`
-                                : lang === 'en'
-                                  ? 'Not linked'
-                                  : 'Haijalinkiwa'}
+                                : 'UniFi / Omada'}
                             </p>
                             <p className="mt-0.5 text-xs text-[#9EAAB2] truncate">
                               {copy.hero.apsSub}
@@ -761,8 +533,8 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                           </div>
                           <div className="p-3 rounded-lg bg-[#232D36]/85 border border-ace-400/25">
                             <p className="text-smoke-300">{copy.hero.hotspotPppoeLabel}</p>
-                            <p className="mt-1 font-mono font-semibold text-ace-200 tabular-nums">
-                              {activePlans.length} + {pppoeSubscribers.length}
+                            <p className="mt-1 font-semibold text-ace-200 tabular-nums">
+                              {pppoeSubscribers.length > 0 ? `${pppoeSubscribers.length} PPPoE` : 'Hotspot & PPPoE'}
                             </p>
                             <p className="mt-0.5 text-xs text-[#9EAAB2] truncate">
                               {copy.hero.hotspotPppoeSub}
@@ -771,68 +543,33 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                         </div>
                       </div>
 
-                      {/* Quick Live Package Selectors (Locked until hardware Device is linked) */}
-                      <div className="border-t border-smoke-500/25 pt-4">
-                        <div className="flex items-center justify-between mb-2.5">
-                          <p className="text-xs font-medium text-smoke-300">
-                            {copy.hero.popularPackages}
-                          </p>
+                      <div className="p-4 rounded-lg bg-[#161B20] border border-ace-400/25 space-y-3">
+                        <p className="text-xs font-semibold text-[#F0F4F6]">
+                          {lang === 'en'
+                            ? 'Connect MikroTik or Access Point by Serial Number'
+                            : 'Unganisha MikroTik au Access Point kwa Serial Number'}
+                        </p>
+                        <p className="text-xs text-smoke-300 leading-relaxed">
+                          {lang === 'en'
+                            ? 'Register to link your router or AP, generate your setup scripts, manage printable vouchers, and collect payments inside your Captive Portal.'
+                            : 'Jisajili kuunganisha router au AP yako, kupata setup scripts, kuchapisha vocha, na wateja wako walipie kwenye Captive Portal ya Wi-Fi yako.'}
+                        </p>
+                        <div className="flex flex-wrap gap-2.5 pt-1">
                           <button
                             type="button"
-                            onClick={() => (hasLinkedDevice ? scrollToBuyBundle() : onNavigate('/admin'))}
-                            className="text-xs font-semibold text-ace-300 hover:underline cursor-pointer"
+                            onClick={() => onNavigate('/jisajili')}
+                            className="px-3.5 py-2 text-xs font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-md cursor-pointer"
                           >
-                            {hasLinkedDevice
-                              ? copy.hero.openAll
-                              : lang === 'en'
-                                ? 'Link Device First →'
-                                : 'Unganisha Device →'}
+                            {lang === 'en' ? 'Create Account' : 'Jisajili Sasa'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('/ingia')}
+                            className="px-3.5 py-2 text-xs font-semibold text-[#F0F4F6] bg-[#242D35] hover:bg-[#2C3741] border border-smoke-500/35 rounded-md cursor-pointer"
+                          >
+                            {lang === 'en' ? 'Sign In' : 'Ingia Kwenye Akaunti'}
                           </button>
                         </div>
-                        {!hasLinkedDevice ? (
-                          <div className="p-3.5 rounded-lg bg-[#161B20] border border-amber-400/30 text-xs text-amber-200 flex items-center justify-between gap-3">
-                            <span>
-                              {lang === 'en'
-                                ? 'Link your MikroTik or Access Point first to activate Captive Portal bundles and billing.'
-                                : 'Unganisha Device yako (MikroTik / AP) kwanza ndipo vifurushi na chaguo zingine za Captive Portal zifanye kazi.'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onNavigate('/admin')}
-                              className="px-3 py-1.5 font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              {lang === 'en' ? 'Link Now' : 'Unganisha'}
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="divide-y divide-smoke-500/20 border border-smoke-500/30 rounded-lg overflow-hidden">
-                            {activePlans.slice(0, 3).map((plan) => (
-                              <button
-                                key={plan.id}
-                                type="button"
-                                onClick={() => scrollToBuyBundle(plan.id)}
-                                className="w-full px-3.5 py-2.5 bg-[#24282D]/70 hover:bg-ace-500/20 flex items-center justify-between text-left transition-colors cursor-pointer"
-                              >
-                                <div className="min-w-0 pr-3">
-                                  <p className="text-sm font-semibold text-[#F0F4F6] truncate">
-                                    {plan.name}
-                                  </p>
-                                  <p className="text-xs text-smoke-300 truncate">
-                                    {plan.durationLabel} · {copy.hero.speedPrefix} {plan.speedLimit}
-                                  </p>
-                                </div>
-                                <span className="font-mono text-sm font-semibold tabular-nums text-ace-200 whitespace-nowrap shrink-0">
-                                  {formatTzs(plan.priceTzs)}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* RouterOS Command Preview Line */}
-                      <div className="rounded-lg bg-[#161B20] border border-smoke-500/30 px-3.5 py-2.5 font-mono text-[11px] leading-relaxed text-[#CFD9DF] break-words">
-                        <span className="text-ace-300">/radius add</span> service=hotspot address={settings.radiusHost} auth-port={settings.radiusAuthPort} acct-port={settings.radiusAcctPort}
                       </div>
                     </div>
                   </div>
@@ -868,15 +605,12 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
           pppoeCount={pppoeSubscribers.length}
         />
 
-        {/* Automated Night-Shift Live Operations Timeline */}
-        <NightShiftTimeline copy={copy.nightShift} />
-
         {/* How It Works — 4 Numbered Operational Steps */}
         <section id="hatua" className="bg-[#212428] py-20 border-b border-smoke-500/25">
           <div className="max-w-[1200px] mx-auto px-6">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
               <div>
-                <p className="text-xs font-medium text-ace-300 font-mono mb-2">
+                <p className="text-xs font-medium text-ace-300 mb-2">
                   {copy.stepsSection.kicker}
                 </p>
                 <h2
@@ -896,7 +630,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                   className="p-6 rounded-xl border border-ace-400/25 bg-[#1F272E] hover:border-ace-300/60 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between"
                 >
                   <div>
-                    <p className="font-mono text-xs font-semibold text-ace-300">{item.step}</p>
+                    <p className="text-xs font-semibold text-ace-300 tabular-nums">{item.step}</p>
                     <h3 className="mt-3 text-base font-semibold text-[#F0F4F6]">{item.title}</h3>
                     <p className="mt-2 text-sm text-smoke-300 leading-relaxed">{item.description}</p>
                   </div>
@@ -906,38 +640,12 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
           </div>
         </section>
 
-        {/* Live Hotspot Plans Section (Ace Smoke Canvas) */}
-        <section id="vifurushi" className="bg-[#171E24] py-20 border-b border-smoke-500/25">
-          <div className="max-w-[1200px] mx-auto px-6">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
-              <div>
-                <p className="text-xs font-medium text-ace-300 font-mono mb-2">
-                  {copy.wifiPlansSection.kicker}
-                </p>
-                <h2
-                  className="text-2xl md:text-3xl font-bold tracking-tight text-[#F0F4F6]"
-                  style={{ textWrap: 'balance' }}
-                >
-                  {copy.wifiPlansSection.headline}
-                </h2>
-              </div>
-              <p className="text-sm text-smoke-300 max-w-md">{copy.wifiPlansSection.subheadline}</p>
-            </div>
-
-            <CaptivePortal
-              embedded
-              initialPlanId={selectedBundleId}
-              onNavigate={onNavigate}
-            />
-          </div>
-        </section>
-
-        {/* Operator SaaS Subscription Plans (Flat-Fee TZS, 0% Transaction Cut) */}
+        {/* System Monthly Subscription Plans (Flat-Fee TZS, 0% Transaction Cut) */}
         <section id="bei-mfumo" className="bg-[#212428] py-20 border-b border-smoke-500/25">
           <div className="max-w-[1200px] mx-auto px-6">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
               <div>
-                <p className="text-xs font-medium text-ace-300 font-mono mb-2">
+                <p className="text-xs font-medium text-ace-300 mb-2">
                   {copy.saasPricing.kicker}
                 </p>
                 <h2
@@ -951,24 +659,24 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Standard Operator Plan — Smoke Grey Surface */}
+              {/* Standard Plan */}
               <div className="p-7 rounded-xl border border-smoke-500/35 bg-[#262A2F] flex flex-col justify-between">
                 <div>
                   <div className="flex items-baseline justify-between gap-4">
                     <h3 className="text-xl font-bold text-[#F0F4F6]">{copy.saasPricing.standard.name}</h3>
-                    <span className="text-xs font-mono text-smoke-300">
+                    <span className="text-xs text-smoke-300">
                       {copy.saasPricing.standard.audience}
                     </span>
                   </div>
                   <p className="mt-2 text-sm text-smoke-300">{copy.saasPricing.standard.desc}</p>
                   <div className="mt-6 pb-5 border-b border-smoke-500/25 flex flex-wrap items-baseline gap-x-6 gap-y-2">
                     <div>
-                      <span className="text-3xl font-bold font-mono tabular-nums text-[#F0F4F6]">
+                      <span className="text-3xl font-bold tabular-nums text-[#F0F4F6]">
                         {copy.saasPricing.standard.price}
                       </span>
                       <span className="text-xs text-smoke-300"> {copy.saasPricing.perMonth}</span>
                     </div>
-                    <p className="text-xs font-mono text-ace-300">
+                    <p className="text-xs text-ace-300 tabular-nums">
                       {copy.saasPricing.standard.setup}
                     </p>
                   </div>
@@ -985,7 +693,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                 <div className="mt-7 flex flex-wrap gap-3">
                   <button
                     type="button"
-                    onClick={() => onNavigate('/admin?tier=Standard')}
+                    onClick={() => onNavigate('/jisajili?tier=Standard')}
                     className="flex-1 py-2.5 px-4 text-sm font-semibold text-[#12181D] bg-[#E4ECF1] hover:bg-ace-300 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {copy.saasPricing.standard.ctaPrimary}
@@ -999,24 +707,24 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                 </div>
               </div>
 
-              {/* Pro ISP Operator Plan — Featured Ace Smoke Surface */}
+              {/* Pro Plan */}
               <div className="p-7 rounded-xl border border-ace-400/60 bg-[#232D36] flex flex-col justify-between">
                 <div>
                   <div className="flex items-baseline justify-between gap-4">
                     <h3 className="text-xl font-bold text-[#F0F4F6]">{copy.saasPricing.pro.name}</h3>
-                    <span className="text-xs font-mono font-semibold text-ace-200">
+                    <span className="text-xs font-semibold text-ace-200">
                       {copy.saasPricing.pro.audience}
                     </span>
                   </div>
                   <p className="mt-2 text-sm text-[#C8D4DC]">{copy.saasPricing.pro.desc}</p>
                   <div className="mt-6 pb-5 border-b border-ace-400/25 flex flex-wrap items-baseline gap-x-6 gap-y-2">
                     <div>
-                      <span className="text-3xl font-bold font-mono tabular-nums text-ace-200">
+                      <span className="text-3xl font-bold tabular-nums text-ace-200">
                         {copy.saasPricing.pro.price}
                       </span>
                       <span className="text-xs text-smoke-300"> {copy.saasPricing.perMonth}</span>
                     </div>
-                    <p className="text-xs font-mono text-[#E4ECF1]">{copy.saasPricing.pro.setup}</p>
+                    <p className="text-xs text-[#E4ECF1] tabular-nums">{copy.saasPricing.pro.setup}</p>
                   </div>
                   <ul className="mt-5 space-y-2.5 text-sm text-[#E4ECF1]">
                     {copy.saasPricing.pro.features.map((feat) => (
@@ -1031,7 +739,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                 <div className="mt-7 flex flex-wrap gap-3">
                   <button
                     type="button"
-                    onClick={() => onNavigate('/admin?tier=Pro')}
+                    onClick={() => onNavigate('/jisajili?tier=Pro')}
                     className="flex-1 py-2.5 px-4 text-sm font-semibold text-[#12181D] bg-ace-300 hover:bg-ace-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {copy.saasPricing.pro.ctaPrimary}
@@ -1048,7 +756,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
           </div>
         </section>
 
-        {/* Capabilities & ISP Operator Tools Section with Blended Access Points Background */}
+        {/* Capabilities & Hardware Tools Section */}
         <section id="mikrotik-ap" className="relative overflow-hidden bg-[#14191E] py-20 border-b border-smoke-500/25">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0">
             <img
@@ -1062,7 +770,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
 
           <div className="relative z-10 max-w-[1200px] mx-auto px-6">
             <div className="max-w-2xl mb-10">
-              <p className="text-xs font-medium text-emerald-400 font-mono mb-2">
+              <p className="text-xs font-medium text-emerald-400 mb-2">
                 {copy.toolsSection.kicker}
               </p>
               <h2
@@ -1074,11 +782,11 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Marquee Card 1: Real MikroTik RouterOS + WireGuard Config Terminal */}
+              {/* Card 1: MikroTik RouterOS + WireGuard Config Terminal */}
               <div className="lg:col-span-7 rounded-xl border border-white/[0.09] bg-[#14181B]/95 overflow-hidden flex flex-col">
                 <div className="bg-[#0B0E10] text-[#D7E0DC] border-b border-white/[0.08]">
-                  <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-4 text-xs font-mono text-[#8E9B96]">
-                    <span className="inline-flex items-center gap-2 text-[#EBF0EE] truncate">
+                  <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-4 text-xs text-[#8E9B96]">
+                    <span className="inline-flex items-center gap-2 font-mono text-[#EBF0EE] truncate">
                       <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                       bandolink-mikrotik-wg.rsc
                     </span>
@@ -1108,7 +816,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                     <span>{copy.toolsSection.card1Footer}</span>
                     <button
                       type="button"
-                      onClick={() => onNavigate('/admin')}
+                      onClick={() => onNavigate('/jisajili')}
                       className="font-semibold text-emerald-400 hover:underline cursor-pointer"
                     >
                       {copy.toolsSection.card1Cta}
@@ -1125,7 +833,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                       <Wifi className="w-4 h-4 text-emerald-400" aria-hidden="true" />
                       {copy.toolsSection.card2Header}
                     </span>
-                    <span className="font-mono text-[#9EAAB2]">Serial ID</span>
+                    <span className="text-[#9EAAB2]">Serial ID</span>
                   </div>
                   <div className="bg-[#151A1E] border border-white/[0.08] rounded-lg divide-y divide-white/[0.06] text-xs">
                     {accessPoints.slice(0, 3).map((ap) => (
@@ -1224,7 +932,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
         <section id="maswali" className="bg-[#212428] py-20 border-b border-smoke-500/25">
           <div className="max-w-[1200px] mx-auto px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-4">
-              <p className="text-xs font-medium text-ace-300 font-mono mb-2">
+              <p className="text-xs font-medium text-ace-300 mb-2">
                 {copy.faqSection.kicker}
               </p>
               <h2
@@ -1270,18 +978,17 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
           </div>
         </section>
 
-        {/* XenFi Kinetic Closing CTA Banner over MikroTik NOC Fiber Rack Background */}
+        {/* Closing CTA Banner */}
         <KineticHeadlineCTA
           copy={copy.closingCta}
           onNavigate={onNavigate}
-          onBuyBundle={() => scrollToBuyBundle()}
         />
 
         {/* Interactive Setup / Lead Capture Section */}
         <section id="wasiliana" className="border-t border-smoke-500/25 bg-[#202327] py-20">
           <div className="max-w-[1200px] mx-auto px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-5">
-              <p className="text-xs font-medium text-ace-300 font-mono mb-2">
+              <p className="text-xs font-medium text-ace-300 mb-2">
                 {copy.contactSection.kicker}
               </p>
               <h2
@@ -1299,21 +1006,21 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                   <Globe className="w-4 h-4 text-ace-300 shrink-0" aria-hidden="true" />
                   <div>
                     <dt className="sr-only">Website</dt>
-                    <dd className="font-mono font-medium text-[#F0F4F6]">https://bandolink.net</dd>
+                    <dd className="font-medium text-[#F0F4F6]">https://bandolink.net</dd>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <Mail className="w-4 h-4 text-ace-300 shrink-0" aria-hidden="true" />
                   <div>
                     <dt className="sr-only">Email</dt>
-                    <dd className="font-mono font-medium text-[#F0F4F6]">msaada@bandolink.net</dd>
+                    <dd className="font-medium text-[#F0F4F6]">msaada@bandolink.net</dd>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <Phone className="w-4 h-4 text-ace-300 shrink-0" aria-hidden="true" />
                   <div>
                     <dt className="sr-only">Support Phone</dt>
-                    <dd className="font-mono font-medium text-[#F0F4F6]">{settings.supportPhone}</dd>
+                    <dd className="font-medium text-[#F0F4F6] tabular-nums">{settings.supportPhone}</dd>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -1450,7 +1157,6 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                 {copy.footer.description}
               </p>
               <div className="flex items-center gap-3 pt-1">
-                <span className="text-xs font-mono text-emerald-400">https://bandolink.net</span>
                 <LanguageToggle variant="dark" />
               </div>
             </div>
@@ -1461,7 +1167,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                 <li>
                   <button
                     type="button"
-                    onClick={() => scrollToBuyBundle()}
+                    onClick={() => onNavigate('/ingia')}
                     className="hover:text-[#EBF0EE] transition-colors cursor-pointer"
                   >
                     {copy.footer.portalLink}
@@ -1470,7 +1176,7 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                 <li>
                   <button
                     type="button"
-                    onClick={() => onNavigate('/admin')}
+                    onClick={() => onNavigate('/jisajili')}
                     className="hover:text-[#EBF0EE] transition-colors cursor-pointer"
                   >
                     {copy.footer.adminLink}
@@ -1493,23 +1199,14 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
                   </a>
                 </li>
                 <li>
-                  <a href="#vifurushi" className="hover:text-[#EBF0EE] transition-colors">
-                    {copy.nav.plans}
+                  <a href="#bei-mfumo" className="hover:text-[#EBF0EE] transition-colors">
+                    {copy.nav.pricing}
                   </a>
                 </li>
                 <li>
                   <a href="#maswali" className="hover:text-[#EBF0EE] transition-colors">
                     {copy.nav.faq}
                   </a>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/app')}
-                    className="hover:text-[#EBF0EE] transition-colors cursor-pointer"
-                  >
-                    {lang === 'en' ? 'Customer Account App' : 'App ya Akaunti ya Mteja'}
-                  </button>
                 </li>
                 <li>
                   <a href="#wasiliana" className="hover:text-[#EBF0EE] transition-colors">
@@ -1522,8 +1219,8 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
             <div className="lg:col-span-3 space-y-2.5">
               <p className="text-xs font-semibold text-[#EBF0EE]">{copy.footer.legalHeading}</p>
               <ul className="space-y-2 text-xs text-[#B4C1C9]">
-                <li className="font-mono text-[#C7D2CE]">msaada@bandolink.net</li>
-                <li className="font-mono text-[#C7D2CE]">{settings.supportPhone}</li>
+                <li className="text-[#C7D2CE]">msaada@bandolink.net</li>
+                <li className="text-[#C7D2CE] tabular-nums">{settings.supportPhone}</li>
                 <li>
                   <button
                     type="button"
@@ -1549,9 +1246,6 @@ export function PublicWebsite({ onNavigate }: PublicWebsiteProps) {
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#9EAAB2]">
             <p>
               © {new Date().getFullYear()} BandoLink.net — {copy.footer.rights}
-            </p>
-            <p className="font-mono text-[11px] text-[#9EAAB2]">
-              RADIUS {settings.radiusHost} · Hotspot {settings.wifiSsid}
             </p>
           </div>
         </div>

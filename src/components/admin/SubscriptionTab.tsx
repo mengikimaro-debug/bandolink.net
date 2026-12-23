@@ -138,6 +138,24 @@ export function SubscriptionTab() {
 
   return (
     <div className="space-y-6">
+      {operatorProfile?.isPlatformOwner ? (
+        <section className="bg-emerald-950 text-emerald-50 border border-emerald-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold text-emerald-300">
+              {isSw ? 'Mmiliki Mkuu wa Mfumo (Platform Owner)' : 'Platform Owner Account'}
+            </p>
+            <p className="text-xs text-emerald-100 mt-1">
+              {isSw
+                ? 'Hulipii ada ya mwezi na hauna kikomo cha idadi ya MikroTik routers wala Access Points — za kwako mwenyewe au za wateja/resellers wako.'
+                : 'You pay no monthly fee and have unlimited MikroTik routers and Access Points for yourself and your clients.'}
+            </p>
+          </div>
+          <span className="px-3 py-1.5 rounded-lg bg-emerald-900 border border-emerald-700 text-xs font-mono font-semibold text-emerald-200">
+            {isSw ? 'Vifaa: Bila Kikomo' : 'Devices: Unlimited'}
+          </span>
+        </section>
+      ) : null}
+
       {/* Database Identity & Account Recognition Card */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-slate-200">

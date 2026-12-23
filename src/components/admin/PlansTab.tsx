@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useHotspotStore } from '../../context/HotspotStoreContext';
 import {
   formatDuration,
@@ -26,6 +26,9 @@ export function PlansTab() {
   const [active, setActive] = useState(true);
   const [error, setError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
+  const [quickPricePlanId, setQuickPricePlanId] = useState<string | null>(null);
+  const [quickPriceValue, setQuickPriceValue] = useState('');
+  const [quickPriceNotice, setQuickPriceNotice] = useState('');
 
   function resetForm() {
     setEditingId(null);
@@ -80,8 +83,8 @@ export function PlansTab() {
       setError('Weka muda halali kwa dakika (angalau dakika 5).');
       return;
     }
-    if (!Number.isFinite(price) || price < 100) {
-      setError('Weka bei halali ya TZS (angalau TZS 100).');
+    if (!Number.isFinite(price) || price < 50) {
+      setError('Weka bei halali ya TZS (angalau TZS 50).');
       return;
     }
     if (!speedLimit.trim()) {
@@ -118,12 +121,41 @@ export function PlansTab() {
     resetForm();
   }
 
+  async function handleSaveQuickPrice(plan: HotspotPlan) {
+    const nextPrice = Number(quickPriceValue);
+    if (!Number.isFinite(nextPrice) || nextPrice < 50) {
+      setQuickPriceNotice('Weka bei halali (angalau TZS 50).');
+      return;
+    }
+    await savePlan(
+      {
+        id: plan.id,
+        name: plan.name,
+        serviceType: plan.serviceType || 'Hotspot',
+        durationMinutes: plan.durationMinutes,
+        durationLabel: plan.durationLabel,
+        priceTzs: Math.round(nextPrice),
+        speedLimit: plan.speedLimit,
+        maxDevices: plan.maxDevices,
+        ...(plan.burstLimit ? { burstLimit: plan.burstLimit } : {}),
+        ...(plan.burstThreshold ? { burstThreshold: plan.burstThreshold } : {}),
+        ...(plan.burstTime ? { burstTime: plan.burstTime } : {}),
+        ...(typeof plan.fupLimitGb === 'number' ? { fupLimitGb: plan.fupLimitGb } : {}),
+        ...(plan.fupThrottleSpeed ? { fupThrottleSpeed: plan.fupThrottleSpeed } : {}),
+        active: plan.active,
+      },
+      true
+    );
+    setQuickPricePlanId(null);
+    setQuickPriceNotice(`Bei ya "${plan.name}" imebadilishwa kuwa ${formatTzs(Math.round(nextPrice))}.`);
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Add / Edit Plan Form */}
       <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6">
         <h2 className="text-base font-semibold text-slate-950">
-          {editingId ? 'Hariri Kifurushi' : 'Ongeza Kifurushi Kipya'}
+          {editingId ? 'Hariri Kifurushi & Bei' : 'Ongeza Kifurushi Kipya'}
         </h2>
         <p className="mt-1 text-xs text-slate-500">
           Sanidi vifurushi vya Hotspot au PPPoE pamoja na Burst Speed na Fair Usage Policy (FUP).
@@ -168,11 +200,11 @@ export function PlansTab() {
               <input
                 id="plan-price"
                 type="number"
-                min={100}
-                step={100}
+                min={50}
+                step={1}
                 value={priceTzs}
                 onChange={(e) => setPriceTzs(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                className="w-full px-3 py-2 text-sm tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
               />
             </div>
             <div>
@@ -185,9 +217,32 @@ export function PlansTab() {
                 min={5}
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                className="w-full px-3 py-2 text-sm tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
               />
             </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: 'Saa 1', mins: '60' },
+              { label: 'Masaa 6', mins: '360' },
+              { label: 'Saa 24', mins: '1440' },
+              { label: 'Siku 7', mins: '10080' },
+              { label: 'Siku 30', mins: '43200' },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setDurationMinutes(preset.mins)}
+                className={`px-2 py-1 text-[11px] font-medium rounded border cursor-pointer ${
+                  durationMinutes === preset.mins
+                    ? 'bg-emerald-50 border-emerald-600 text-emerald-800'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-400'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -215,7 +270,7 @@ export function PlansTab() {
                 max={20}
                 value={maxDevices}
                 onChange={(e) => setMaxDevices(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                className="w-full px-3 py-2 text-sm tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
               />
             </div>
           </div>
@@ -277,7 +332,7 @@ export function PlansTab() {
                   value={fupLimitGb}
                   onChange={(e) => setFupLimitGb(e.target.value)}
                   placeholder="Mfano: 50"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                  className="w-full px-2.5 py-1.5 text-xs tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
                 />
               </div>
               <div>
@@ -340,10 +395,28 @@ export function PlansTab() {
 
       {/* Plans Table */}
       <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-slate-950">Orodha ya Vifurushi (Hotspot &amp; PPPoE)</h2>
-            <p className="text-xs text-slate-500">Vifurushi {plans.length} vilivyosajiliwa · Inajumuisha Burst Speed &amp; FUP</p>
+            <p className="text-xs text-slate-500">Vifurushi {plans.length} · Bofya bei kubadilisha haraka au tumia Hariri</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {quickPriceNotice ? (
+              <span role="status" className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+                {quickPriceNotice}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                resetForm();
+                document.getElementById('plan-name')?.focus();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ongeza Kipya</span>
+            </button>
           </div>
         </div>
 
@@ -378,8 +451,59 @@ export function PlansTab() {
                         : ' · Unlimited'}
                     </div>
                   </td>
-                  <td className="py-3.5 px-4 text-right font-mono font-semibold tabular-nums text-slate-950 whitespace-nowrap">
-                    {formatTzs(plan.priceTzs)}
+                  <td className="py-3.5 px-4 text-right font-semibold tabular-nums text-slate-950 whitespace-nowrap">
+                    {quickPricePlanId === plan.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={50}
+                          step={1}
+                          aria-label={`Bei mpya ya ${plan.name}`}
+                          value={quickPriceValue}
+                          onChange={(e) => setQuickPriceValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleSaveQuickPrice(plan);
+                            } else if (e.key === 'Escape') {
+                              setQuickPricePlanId(null);
+                            }
+                          }}
+                          className="w-24 px-2 py-1 text-xs tabular-nums text-right border border-emerald-600 rounded bg-white focus:outline-none"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Hifadhi bei ya ${plan.name}`}
+                          onClick={() => void handleSaveQuickPrice(plan)}
+                          className="p-1 text-emerald-700 hover:bg-emerald-50 rounded cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Ghairi kubadili bei"
+                          onClick={() => setQuickPricePlanId(null)}
+                          className="p-1 text-slate-500 hover:bg-slate-100 rounded cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickPricePlanId(plan.id);
+                          setQuickPriceValue(String(plan.priceTzs));
+                          setQuickPriceNotice('');
+                        }}
+                        title="Bofya kubadilisha bei haraka"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-emerald-50 hover:text-emerald-800 border border-transparent hover:border-emerald-200 transition-colors cursor-pointer"
+                      >
+                        <span>{formatTzs(plan.priceTzs)}</span>
+                        <Pencil className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                      </button>
+                    )}
                   </td>
                   <td className="py-3.5 px-4 text-xs font-medium">
                     <span className={plan.active ? 'text-emerald-700' : 'text-slate-400'}>
@@ -392,9 +516,10 @@ export function PlansTab() {
                         type="button"
                         aria-label={`Hariri ${plan.name}`}
                         onClick={() => startEdit(plan)}
-                        className="p-1.5 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-md cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
                       >
-                        <Pencil className="w-4 h-4" />
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Hariri</span>
                       </button>
                       <button
                         type="button"

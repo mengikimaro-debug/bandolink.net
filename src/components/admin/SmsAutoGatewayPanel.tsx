@@ -11,6 +11,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { formatTzs } from '../../lib/hotspotEngine';
+import { useHotspotStore } from '../../context/HotspotStoreContext';
 import {
   DEFAULT_SMS_GATEWAY_CONFIG,
   type SmsGatewayConfig,
@@ -48,6 +49,7 @@ const SAMPLE_SMS_PRESETS: Array<{ label: string; sender: string; message: string
 const JSON_TEMPLATE = '{"sender":"%from%","message":"%text%"}';
 
 export function SmsAutoGatewayPanel() {
+  const { ownerToken } = useHotspotStore();
   const [config, setConfig] = useState<SmsGatewayConfig>(DEFAULT_SMS_GATEWAY_CONFIG);
   const [webhookUrl, setWebhookUrl] = useState<string>('');
   const [secretConfigured, setSecretConfigured] = useState(false);
@@ -80,9 +82,10 @@ export function SmsAutoGatewayPanel() {
   const loadGatewayState = useCallback(async () => {
     setLoadingLogs(true);
     try {
+      const authHeaders = ownerToken ? { Authorization: `Bearer ${ownerToken}` } : undefined;
       const [cfgRes, logsRes] = await Promise.all([
-        fetch('/api/payments/sms-gateway/config'),
-        fetch('/api/payments/sms-gateway/logs'),
+        fetch('/api/payments/sms-gateway/config', { credentials: 'same-origin' }),
+        fetch('/api/payments/sms-gateway/logs', { credentials: 'same-origin', headers: authHeaders }),
       ]);
       if (cfgRes.ok) {
         const cfgData = await cfgRes.json();
@@ -107,7 +110,7 @@ export function SmsAutoGatewayPanel() {
     } finally {
       setLoadingLogs(false);
     }
-  }, []);
+  }, [ownerToken]);
 
   useEffect(() => {
     void loadGatewayState();
@@ -131,7 +134,11 @@ export function SmsAutoGatewayPanel() {
     try {
       const res = await fetch('/api/payments/sms-gateway/config', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+        },
         body: JSON.stringify({
           ...config,
           newWebhookSecret: newWebhookSecret.trim() || undefined,
@@ -164,7 +171,11 @@ export function SmsAutoGatewayPanel() {
     try {
       const res = await fetch('/api/payments/sms-gateway/test-sms', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+        },
         body: JSON.stringify({
           sender: testSender,
           message: testMessage,

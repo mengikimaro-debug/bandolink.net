@@ -82,12 +82,27 @@ export interface LinkDeviceInput {
   supportPhone?: string;
 }
 
+export interface OwnerAuthStatus {
+  loaded: boolean;
+  claimed: boolean;
+  envPasswordConfigured: boolean;
+  ownerSummary: {
+    businessName: string;
+    fullName: string;
+    emailHint: string;
+    phoneHint: string;
+    claimedAt?: string;
+  } | null;
+}
+
 interface HotspotStoreContextValue {
   user: User | null;
   operatorProfile: OperatorProfile | null;
   subscription: OperatorSubscription | null;
   subscriptionInvoices: SubscriptionInvoice[];
   savedAccounts: OperatorProfile[];
+  ownerToken: string | null;
+  ownerStatus: OwnerAuthStatus;
   isAuthenticated: boolean;
   hasLinkedDevice: boolean;
   onboardingStage: OnboardingStage;
@@ -108,6 +123,19 @@ interface HotspotStoreContextValue {
   leads: LeadRequest[];
   signInAdmin: (lang?: 'sw' | 'en') => Promise<{ ok: boolean; error?: string }>;
   signOutAdmin: () => Promise<void>;
+  refreshOwnerStatus: () => Promise<void>;
+  claimPlatformOwner: (input: {
+    fullName: string;
+    businessName: string;
+    phone: string;
+    email: string;
+    password: string;
+    selectedTier?: SubscriptionTier;
+  }) => Promise<{ ok: boolean; profile?: OperatorProfile; error?: string }>;
+  loginPlatformOwner: (input: {
+    identifier?: string;
+    password: string;
+  }) => Promise<{ ok: boolean; profile?: OperatorProfile; error?: string }>;
   registerOperator: (input: {
     fullName: string;
     businessName: string;
@@ -249,6 +277,7 @@ function loadStoredOperator(): OperatorProfile | null {
 function loadStoredLocalHardware(): {
   routers: MikrotikRouter[];
   accessPoints: AccessPoint[];
+  plans?: HotspotPlan[];
   settings?: PortalSettings;
   subscription?: OperatorSubscription | null;
   invoices?: SubscriptionInvoice[];
@@ -259,6 +288,7 @@ function loadStoredLocalHardware(): {
     const parsed = JSON.parse(raw) as {
       routers?: MikrotikRouter[];
       accessPoints?: AccessPoint[];
+      plans?: HotspotPlan[];
       settings?: PortalSettings;
       subscription?: OperatorSubscription;
       invoices?: SubscriptionInvoice[];
@@ -266,6 +296,7 @@ function loadStoredLocalHardware(): {
     return {
       routers: Array.isArray(parsed.routers) ? parsed.routers : [],
       accessPoints: Array.isArray(parsed.accessPoints) ? parsed.accessPoints : [],
+      plans: Array.isArray(parsed.plans) && parsed.plans.length > 0 ? parsed.plans : undefined,
       settings: parsed.settings,
       subscription: parsed.subscription || null,
       invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
@@ -295,12 +326,21 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
   const [savedAccounts, setSavedAccounts] = useState<OperatorProfile[]>(() =>
     Object.values(loadAccountsRegistry()).map((b) => b.profile)
   );
+  const [ownerToken, setOwnerToken] = useState<string | null>(null);
+  const [ownerStatus, setOwnerStatus] = useState<OwnerAuthStatus>({
+    loaded: false,
+    claimed: false,
+    envPasswordConfigured: false,
+    ownerSummary: null,
+  });
   const [authReady, setAuthReady] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
   const [loadingCloud, setLoadingCloud] = useState(false);
   const [gatewayHealth, setGatewayHealth] = useState<GatewayHealth>(DEFAULT_HEALTH);
 
-  const [plans, setPlans] = useState<HotspotPlan[]>(emptyDefaults.plans);
+  const [plans, setPlans] = useState<HotspotPlan[]>(
+    () => storedLocalHardware?.plans || emptyDefaults.plans
+  );
   const [routers, setRouters] = useState<MikrotikRouter[]>(() => storedLocalHardware?.routers || []);
   const [accessPoints, setAccessPoints] = useState<AccessPoint[]>(() => storedLocalHardware?.accessPoints || []);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
@@ -339,6 +379,7 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
         JSON.stringify({
           routers,
           accessPoints,
+          plans,
           settings,
           subscription: activeSub,
           invoices: subscriptionInvoices,
@@ -356,7 +397,11 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
       setSavedAccounts(Object.values(loadAccountsRegistry()).map((b) => b.profile));
       fetch('/api/operators/sync', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+        },
         body: JSON.stringify({
           operatorId: operatorProfile.id,
           profile: operatorProfile,
@@ -372,7 +417,7 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
     } catch {
       // ignore storage quota errors
     }
-  }, [accessPoints, operatorProfile, routers, settings, subscription, subscriptionInvoices, user]);
+  }, [accessPoints, operatorProfile, ownerToken, plans, routers, settings, subscription, subscriptionInvoices, user]);
 
   useEffect(() => {
     fetch('/api/health')
@@ -395,10 +440,23 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
     return unsubscribe;
   }, []);
 
-  // Load public active plans once on mount (if cloud catalog has active plans)
+  // Load public active plans once on mount (prefer server persisted plans, then cloud catalog)
   useEffect(() => {
     let active = true;
     async function fetchPublicPlans() {
+      try {
+        const apiRes = await fetch('/api/plans');
+        if (apiRes.ok && apiRes.headers.get('content-type')?.includes('application/json')) {
+          const apiData = await apiRes.json();
+          if (active && apiData?.success && Array.isArray(apiData.plans) && apiData.plans.length > 0) {
+            setPlans(apiData.plans as HotspotPlan[]);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to Firestore/local defaults below
+      }
+
       try {
         const q = query(collection(db, 'publicPlans'), where('active', '==', true), limit(25));
         const snap = await getDocs(q);
@@ -1288,6 +1346,146 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
     [restoreWorkspaceBundle]
   );
 
+  const refreshOwnerStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/owner/status', { credentials: 'same-origin' });
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
+        setOwnerStatus((prev) => ({ ...prev, loaded: true }));
+        return;
+      }
+      const data = await res.json();
+      if (data?.success) {
+        setOwnerStatus({
+          loaded: true,
+          claimed: Boolean(data.claimed),
+          envPasswordConfigured: Boolean(data.envPasswordConfigured),
+          ownerSummary: data.ownerSummary || null,
+        });
+      } else {
+        setOwnerStatus((prev) => ({ ...prev, loaded: true }));
+      }
+    } catch {
+      setOwnerStatus((prev) => ({ ...prev, loaded: true }));
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function initOwnerAuth() {
+      await refreshOwnerStatus();
+      try {
+        const sessionRes = await fetch('/api/owner/session', {
+          credentials: 'same-origin',
+          headers: ownerToken ? { Authorization: `Bearer ${ownerToken}` } : undefined,
+        });
+        if (!active) return;
+        if (sessionRes.headers.get('content-type')?.includes('application/json')) {
+          if (sessionRes.ok) {
+            const sessionData = await sessionRes.json();
+            if (sessionData?.authenticated && sessionData?.workspace?.profile) {
+              restoreWorkspaceBundle({
+                profile: sessionData.workspace.profile,
+                subscription: sessionData.workspace.subscription,
+                invoices: sessionData.workspace.invoices || [],
+                routers: sessionData.workspace.routers || [],
+                accessPoints: sessionData.workspace.accessPoints || [],
+                settings: sessionData.workspace.settings,
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore transient check failure
+      }
+    }
+    void initOwnerAuth();
+    return () => {
+      active = false;
+    };
+  }, [ownerToken, refreshOwnerStatus, restoreWorkspaceBundle]);
+
+  const claimPlatformOwner = useCallback(
+    async (input: {
+      fullName: string;
+      businessName: string;
+      phone: string;
+      email: string;
+      password: string;
+      selectedTier?: SubscriptionTier;
+    }): Promise<{ ok: boolean; profile?: OperatorProfile; error?: string }> => {
+      try {
+        const res = await fetch('/api/owner/claim', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        if (!res.headers.get('content-type')?.includes('application/json')) {
+          return { ok: false, error: 'Seva bado inapakia njia ya utambuzi wa Mmiliki. Jaribu tena.' };
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.workspace?.profile) {
+          return { ok: false, error: data.message || 'Imeshindwa kutambua Mmiliki wa Mfumo.' };
+        }
+        if (typeof data.token === 'string') {
+          setOwnerToken(data.token);
+        }
+        const restored = restoreWorkspaceBundle({
+          profile: data.workspace.profile,
+          subscription: data.workspace.subscription,
+          invoices: data.workspace.invoices || [],
+          routers: data.workspace.routers || [],
+          accessPoints: data.workspace.accessPoints || [],
+          settings: data.workspace.settings,
+        });
+        await refreshOwnerStatus();
+        return { ok: true, profile: restored };
+      } catch {
+        return { ok: false, error: 'Hitilafu ya mtandao wakati wa kuhifadhi akaunti ya Mmiliki.' };
+      }
+    },
+    [refreshOwnerStatus, restoreWorkspaceBundle]
+  );
+
+  const loginPlatformOwner = useCallback(
+    async (input: {
+      identifier?: string;
+      password: string;
+    }): Promise<{ ok: boolean; profile?: OperatorProfile; error?: string }> => {
+      try {
+        const res = await fetch('/api/owner/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        if (!res.headers.get('content-type')?.includes('application/json')) {
+          return { ok: false, error: 'Seva haijawasha kipengele cha kuingia kwa Mmiliki bado.' };
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.workspace?.profile) {
+          return { ok: false, error: data.message || 'Nenosiri au taarifa za mmiliki si sahihi.' };
+        }
+        if (typeof data.token === 'string') {
+          setOwnerToken(data.token);
+        }
+        const restored = restoreWorkspaceBundle({
+          profile: data.workspace.profile,
+          subscription: data.workspace.subscription,
+          invoices: data.workspace.invoices || [],
+          routers: data.workspace.routers || [],
+          accessPoints: data.workspace.accessPoints || [],
+          settings: data.workspace.settings,
+        });
+        await refreshOwnerStatus();
+        return { ok: true, profile: restored };
+      } catch {
+        return { ok: false, error: 'Hitilafu ya mtandao wakati wa kuingia.' };
+      }
+    },
+    [refreshOwnerStatus, restoreWorkspaceBundle]
+  );
+
   const switchSubscriptionTier = useCallback(
     async (tier: SubscriptionTier) => {
       const spec = SUBSCRIPTION_TIERS[tier];
@@ -1492,6 +1690,7 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
       setSavedAccounts(Object.values(loadAccountsRegistry()).map((b) => b.profile));
       fetch('/api/operators/logout', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ operatorId: operatorProfile.id }),
       }).catch(() => {
@@ -1499,6 +1698,14 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
       });
     }
 
+    fetch('/api/owner/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: ownerToken ? { Authorization: `Bearer ${ownerToken}` } : undefined,
+    }).catch(() => {
+      // Non-blocking
+    });
+    setOwnerToken(null);
     setOperatorProfile(null);
     setSubscription(null);
     setSubscriptionInvoices([]);
@@ -1524,7 +1731,7 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
 
   const savePlan = useCallback(
     async (planInput: Omit<HotspotPlan, 'ownerId' | 'createdAt' | 'updatedAt'>, isEdit = false) => {
-      const ownerId = user?.uid || 'demo-operator';
+      const ownerId = user?.uid || operatorProfile?.id || 'demo-operator';
       const now = new Date().toISOString();
       const safeId = planInput.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || `plan_${Date.now()}`;
       const record: HotspotPlan = {
@@ -1535,10 +1742,23 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
         updatedAt: now,
       };
 
-      setPlans((prev) => {
-        const idx = prev.findIndex((p) => p.id === safeId);
-        const next = idx >= 0 ? prev.map((p) => (p.id === safeId ? { ...p, ...record } : p)) : [...prev, record];
-        return next.sort((a, b) => a.priceTzs - b.priceTzs);
+      const nextList = (() => {
+        const idx = plans.findIndex((p) => p.id === safeId);
+        const merged = idx >= 0 ? plans.map((p) => (p.id === safeId ? { ...p, ...record } : p)) : [...plans, record];
+        return merged.sort((a, b) => a.priceTzs - b.priceTzs);
+      })();
+      setPlans(nextList);
+
+      fetch('/api/plans', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+        },
+        body: JSON.stringify({ plans: nextList }),
+      }).catch(() => {
+        // Non-blocking sync to server disk
       });
 
       if (user) {
@@ -1588,12 +1808,26 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
         }
       }
     },
-    [user]
+    [operatorProfile?.id, ownerToken, plans, user]
   );
 
   const deletePlan = useCallback(
     async (planId: string) => {
-      setPlans((prev) => prev.filter((p) => p.id !== planId));
+      const nextList = plans.filter((p) => p.id !== planId);
+      setPlans(nextList);
+
+      fetch('/api/plans', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+        },
+        body: JSON.stringify({ plans: nextList }),
+      }).catch(() => {
+        // Non-blocking sync to server disk
+      });
+
       if (user) {
         try {
           await deleteDoc(doc(db, 'publicPlans', planId));
@@ -1602,7 +1836,7 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
         }
       }
     },
-    [user]
+    [ownerToken, plans, user]
   );
 
   const createVoucher = useCallback(
@@ -2704,6 +2938,8 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
     subscription,
     subscriptionInvoices,
     savedAccounts,
+    ownerToken,
+    ownerStatus,
     isAuthenticated,
     hasLinkedDevice,
     onboardingStage,
@@ -2724,6 +2960,9 @@ export function HotspotStoreProvider({ children }: { children: React.ReactNode }
     leads,
     signInAdmin,
     signOutAdmin,
+    refreshOwnerStatus,
+    claimPlatformOwner,
+    loginPlatformOwner,
     registerOperator,
     loginOperator,
     switchSubscriptionTier,

@@ -45,45 +45,80 @@ export function OverviewTab({ onSelectTab }: OverviewTabProps) {
   const totalApClients = accessPoints.reduce((sum, a) => sum + a.connectedClients, 0);
   const activePppoe = pppoeSubscribers.filter((p) => p.status === 'Active').length;
   const openTickets = supportTickets.filter((t) => t.status !== 'Resolved').length;
-  const subStatus = resolveSubscriptionStatus(subscription);
+  const isPlatformOwner = Boolean(operatorProfile?.isPlatformOwner);
+  const subStatus = isPlatformOwner ? 'Active' : resolveSubscriptionStatus(subscription);
   const subDaysLeft = subscription ? calculateSubscriptionDaysRemaining(subscription.currentPeriodEnd) : 0;
 
   return (
     <div className="space-y-6">
-      {/* Recognized Account & Monthly System Fee Strip */}
-      <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-          <span className="font-semibold text-slate-950">
-            {operatorProfile?.businessName || 'BandoLink.net'}
-          </span>
-          <span className="text-slate-400">·</span>
-          <span className="font-mono text-slate-700">
-            {subscription?.planName || 'BandoLink Standard'} ({formatTzs(subscription?.monthlyFeeTzs || 15000)}/mwezi)
-          </span>
-          <span
-            className={`px-2 py-0.5 font-semibold rounded border ${
-              subStatus === 'Active'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : subStatus === 'Grace'
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-red-50 text-red-800 border-red-200'
-            }`}
-          >
-            {subStatus === 'Active'
-              ? `Hai (${subDaysLeft} siku)`
-              : subStatus === 'Grace'
-                ? `Majaribio (${subDaysLeft} siku)`
-                : 'Imeisha Muda'}
-          </span>
+      {/* Recognized Platform Owner / Account Strip */}
+      {isPlatformOwner ? (
+        <div className="bg-white border border-emerald-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="px-2 py-0.5 font-semibold rounded border bg-emerald-50 text-emerald-800 border-emerald-200">
+              Mmiliki wa Mfumo (Owner)
+            </span>
+            <span className="font-semibold text-slate-950">
+              {operatorProfile?.businessName || 'BandoLink.net'}
+            </span>
+            <span className="text-slate-400">·</span>
+            <span className="text-slate-600">
+              Wateja wananunua vocha kwenye <span className="font-mono font-semibold text-slate-900">/portal</span> au{' '}
+              <span className="font-mono font-semibold text-slate-900">/app</span>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => onSelectTab('plans')}
+              className="text-xs font-semibold text-slate-800 hover:underline cursor-pointer"
+            >
+              Hariri Bei za Vifurushi →
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectTab('vouchers')}
+              className="text-xs font-semibold text-emerald-800 hover:underline cursor-pointer"
+            >
+              Tengeneza & Print Voucher →
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => onSelectTab('subscription')}
-          className="text-xs font-semibold text-emerald-800 hover:underline cursor-pointer"
-        >
-          Lipia / Dhibiti Ada →
-        </button>
-      </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <span className="font-semibold text-slate-950">
+              {operatorProfile?.businessName || 'BandoLink.net'}
+            </span>
+            <span className="text-slate-400">·</span>
+            <span className="font-mono text-slate-700">
+              {subscription?.planName || 'BandoLink Standard'} ({formatTzs(subscription?.monthlyFeeTzs || 15000)}/mwezi)
+            </span>
+            <span
+              className={`px-2 py-0.5 font-semibold rounded border ${
+                subStatus === 'Active'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : subStatus === 'Grace'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-red-50 text-red-800 border-red-200'
+              }`}
+            >
+              {subStatus === 'Active'
+                ? `Hai (${subDaysLeft} siku)`
+                : subStatus === 'Grace'
+                  ? `Majaribio (${subDaysLeft} siku)`
+                  : 'Imeisha Muda'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectTab('subscription')}
+            className="text-xs font-semibold text-emerald-800 hover:underline cursor-pointer"
+          >
+            Lipia / Dhibiti Ada →
+          </button>
+        </div>
+      )}
 
       {/* KPI Grid — Flat single-elevation hairline divider strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
